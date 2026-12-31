@@ -5,7 +5,9 @@ X is a language design in progress. The [plan](PLAN.md) covers a readable system
 The full compiler is still unwritten. The first bootstrap slice now runs:
 
 - `bootstrap/s0/` is the Python-hosted S0 interpreter for the initial X0 subset.
-- `compiler/lexer.x` is written in X0 and executed by S0. It tokenizes X source and prints each token's kind and UTF-8 byte range.
+- `compiler/lexer.x` is an X0 tokenizer module with a small command-line driver. It returns tokens with decoded text, UTF-8 byte ranges and source positions.
+- `compiler/syntax.x` defines tagged syntax nodes with source spans and renders them as a canonical S-expression.
+- `compiler/parser.x` parses one X0 source file through the lexer module into that syntax tree. It is written in X0 and runs under S0.
 
 ## Run it
 
@@ -16,6 +18,8 @@ python -B -m bootstrap.s0 examples/hello.x
 python -B -m bootstrap.s0 examples/expr.x
 python -B -m bootstrap.s0 examples/modules/main.x
 python -B -m bootstrap.s0 compiler/lexer.x examples/hello.x
+python -B -m bootstrap.s0 compiler/parser.x examples/hello.x
+python -B -m bootstrap.s0 compiler/parser.x compiler/parser.x
 python -B -m unittest discover -s tests -v
 ```
 
@@ -78,9 +82,11 @@ pub fn greet(p: Point) str {
 
 Internally, declarations are qualified by module, so two modules can define the same local name without sharing functions or types. Printed records and enum values show that qualification for imported declarations, for example `shapes.Shape.Rect(5, 6)`.
 
+The X0 reader and parser live in the compiler directory. `compiler/parser.x` runs the X0 lexer, parses functions, records, enums, statements, expressions and patterns, records source spans, and prints the tagged tree in a stable text form. It follows the bootstrap parser's precedence, literal rules and pattern forms, and reports the same diagnostics for the covered cases. It parses a single file at a time; imports are kept as syntax nodes, and module loading and type checking are still done by the Python S0 implementation.
+
 The S0 built-ins cover printing, string access and UTF-8 length, integer conversion, file reads and writes, and command-line arguments. X identifiers are ASCII for now.
 
-These are still missing: slices, floating point, generics and ownership. There is no Core lowering, LLVM backend, native executable, self-hosted compiler, proof checker or Python runtime yet. S0 is the compiler's bootstrap interpreter, not the Python runtime designed in the plan.
+These are still missing: slices, floating point, generics and ownership. Lexing and parsing are now written in X0, but name resolution and type checking still run only in Python S0. There is no Core lowering, LLVM backend, native executable, self-hosted compiler, proof checker or Python runtime yet. S0 is the compiler's bootstrap interpreter, not the Python runtime designed in the plan.
 
 Contracts currently fail at run time with a diagnostic. They are not proofs, and the compiler does not yet report an obligation as proved.
 
