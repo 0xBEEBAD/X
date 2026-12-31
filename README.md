@@ -13,6 +13,7 @@ Python 3.10 or newer is required. This was tested with CPython 3.14.7.
 
 ```text
 python -B -m bootstrap.s0 examples/hello.x
+python -B -m bootstrap.s0 examples/expr.x
 python -B -m bootstrap.s0 compiler/lexer.x examples/hello.x
 python -B -m unittest discover -s tests -v
 ```
@@ -27,11 +28,33 @@ sum = 12
 
 ## What works
 
-X0 currently has `i64`, `bool`, `str` and `void`; functions and recursion; `let`, `var`, assignment, `if`, `else`, `while` and `return`; and runtime-checked `requires` clauses. Integer arithmetic is checked, division truncates toward zero, and string literals are UTF-8. Diagnostics carry source spans; token positions count bytes.
+X0 currently has `i64`, `bool`, `str` and `void`; nominal records and tagged enums; functions and recursion; `let`, `var`, assignment, `if`, `else`, `while` and `return`; and runtime-checked `requires` clauses. Integer arithmetic is checked, division truncates toward zero, and string literals are UTF-8. Diagnostics carry source spans; token positions count bytes.
+
+Records and enum variants are declared with explicit types:
+
+```x
+record Point(x: i64, y: i64)
+enum Expr {
+    Int(i64),
+    Add(Expr, Expr),
+    Mul(Expr, Expr)
+}
+```
+
+Construct a record with `Point(x: 1, y: 2)`, access a field with `p.x`, and construct an enum value with `Expr.Add(a, b)`. `match` is an expression. Its arms are separated by commas, and patterns bind variant fields:
+
+```x
+return match e {
+    Expr.Int(n) => n,
+    Expr.Add(a, b) => eval(a) + eval(b)
+}
+```
+
+The checker requires every variant to be covered, unless an arm uses `_` or binds the whole value. Records, enums and `str` have structural equality. Pattern fields must currently be a binding or `_`; nested variant patterns are not supported yet.
 
 The S0 built-ins cover printing, string access and UTF-8 length, integer conversion, file reads and writes, and command-line arguments. X identifiers are ASCII for now.
 
-These are still missing: records, tagged variants, arrays and slices, modules and imports, floating point, generics and ownership. There is no Core lowering, LLVM backend, native executable, self-hosted compiler, proof checker or Python runtime yet. S0 is the compiler's bootstrap interpreter, not the Python runtime designed in the plan.
+These are still missing: arrays and slices, modules and imports, floating point, generics and ownership. There is no Core lowering, LLVM backend, native executable, self-hosted compiler, proof checker or Python runtime yet. S0 is the compiler's bootstrap interpreter, not the Python runtime designed in the plan.
 
 Contracts currently fail at run time with a diagnostic. They are not proofs, and the compiler does not yet report an obligation as proved.
 

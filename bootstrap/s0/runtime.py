@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import io
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TextIO
 
 from .ast import (
     Assign,
     Binary,
+    BindPattern,
     Binding,
     Block,
     BoolLit,
@@ -16,13 +18,19 @@ from .ast import (
     Function,
     If,
     IntLit,
+    MatchExpr,
+    Member,
     Name,
+    Pattern,
     Program,
+    RecordLit,
     Return,
     Stmt,
     StrLit,
     Unary,
+    VariantPattern,
     While,
+    WildcardPattern,
 )
 from .checker import BUILTINS
 from .diagnostics import RuntimeFault, Span
@@ -30,6 +38,19 @@ from .diagnostics import RuntimeFault, Span
 
 I64_MIN = -(1 << 63)
 I64_MAX = (1 << 63) - 1
+
+
+@dataclass(slots=True)
+class RecordValue:
+    type_name: str
+    fields: dict[str, object]
+
+
+@dataclass(slots=True)
+class EnumValue:
+    enum_name: str
+    variant: str
+    values: tuple[object, ...]
 
 
 class _Return(Exception):
@@ -68,6 +89,8 @@ class Interpreter:
                  stdout: TextIO | None = None) -> None:
         self.program = program
         self.functions = {fn.name: fn for fn in program.functions}
+        self.records = {record.name: record for record in program.records}
+        self.enums = {enum.name: enum for enum in program.enums}
         self.argv = argv
         self.cwd = cwd or Path.cwd()
         self.stdout = stdout or io.StringIO()
@@ -158,16 +181,100 @@ class Interpreter:
             return self._check_i64(-int(value), expression.span)
         if isinstance(expression, Binary):
             return self._binary(expression, env)
+        if isinstance(expression, Member):
+            base_value: object | None = None
+            enum_name: str | None = None
+            if isinstance(expression.base, Name):
+                try:
+                    base_value = env.lookup(expression.base.name)
+                except KeyError:
+                    if expression.base.name in self.enums:
+                        enum_name = expression.base.name
+            else:
+                base_value = self._eval(expression.base, env)
+            if enum_name is not None:
+                enum = self.enums[enum_name]
+                if not any(variant.name == expression.name and not variant.payload
+                           for variant in enum.variants):
+                    raise RuntimeFault(expression.span, "X-RUNTIME-CONSTRUCTOR",
+                                       f"unknown zero-argument variant {enum_name}.{expression.name}")
+                return EnumValue(enum_name, expression.name, ())
+            if not isinstance(base_value, RecordValue):
+                raise RuntimeFault(expression.span, "X-RUNTIME-MEMBER",
+                                   f"value has no field {expression.name}")
+            try:
+                return base_value.fields[expression.name]
+            except KeyError as error:
+                raise RuntimeFault(expression.span, "X-RUNTIME-MEMBER",
+                                   f"{base_value.type_name} has no field {expression.name}") from error
+        if isinstance(expression, RecordLit):
+            record = self.records[expression.type_name]
+            values = {init.name: self._eval(init.expr, env) for init in expression.fields}
+            ordered = {field.name: values[field.name] for field in record.fields}
+            return RecordValue(record.name, ordered)
+        if isinstance(expression, MatchExpr):
+            value = self._eval(expression.scrutinee, env)
+            for arm in expression.arms:
+                bindings: dict[str, object] = {}
+                if self._match_pattern(arm.pattern, value, bindings):
+                    arm_env = Env(env)
+                    for name, bound in bindings.items():
+                        arm_env.define(name, bound)
+                    return self._eval(arm.body, arm_env)
+            raise RuntimeFault(expression.span, "X-RUNTIME-MATCH", "no match arm matched")
         if isinstance(expression, Call):
             args = [self._eval(arg, env) for arg in expression.args]
-            if expression.name in BUILTINS:
-                return self._builtin(expression.name, args, expression.span)
-            fn = self.functions.get(expression.name)
+            if isinstance(expression.callee, Member):
+                enum_name: str | None = None
+                base = expression.callee.base
+                if isinstance(base, Name):
+                    try:
+                        env.lookup(base.name)
+                    except KeyError:
+                        if base.name in self.enums:
+                            enum_name = base.name
+                if enum_name is None:
+                    raise RuntimeFault(expression.span, "X-RUNTIME-CALL",
+                                       "only named functions and enum constructors can be called")
+                enum = self.enums[enum_name]
+                variant = next((item for item in enum.variants
+                                if item.name == expression.callee.name), None)
+                if variant is None or len(variant.payload) != len(args):
+                    raise RuntimeFault(expression.span, "X-RUNTIME-CALL",
+                                       f"bad constructor call {enum_name}.{expression.callee.name}")
+                return EnumValue(enum_name, variant.name, tuple(args))
+            if not isinstance(expression.callee, Name):
+                raise RuntimeFault(expression.span, "X-RUNTIME-CALL",
+                                   "only named functions and enum constructors can be called")
+            name = expression.callee.name
+            if name in BUILTINS:
+                return self._builtin(name, args, expression.span)
+            fn = self.functions.get(name)
             if fn is None:
                 raise RuntimeFault(expression.span, "X-RUNTIME-FUNCTION",
-                                   f"unknown function {expression.name}")
+                                   f"unknown function {name}")
             return self._call_user(fn, args, expression.span)
         raise RuntimeFault(expression.span, "X-RUNTIME-INTERNAL", "unknown expression node")
+
+    def _match_pattern(self, pattern: Pattern, value: object,
+                       bindings: dict[str, object]) -> bool:
+        if isinstance(pattern, WildcardPattern):
+            return True
+        if isinstance(pattern, BindPattern):
+            bindings[pattern.name] = value
+            return True
+        if isinstance(pattern, VariantPattern):
+            if not isinstance(value, EnumValue):
+                return False
+            if value.enum_name != pattern.enum_name or value.variant != pattern.variant:
+                return False
+            if len(value.values) != len(pattern.args):
+                return False
+            for subpattern, subvalue in zip(pattern.args, value.values):
+                if not self._match_pattern(subpattern, subvalue, bindings):
+                    return False
+            return True
+        return False
 
     def _binary(self, expression: Binary, env: Env) -> object:
         op = expression.op
@@ -263,7 +370,16 @@ class Interpreter:
         raise RuntimeFault(span, "X-RUNTIME-INTERNAL", f"unknown builtin {name}")
 
     @staticmethod
-    def _format(value: object) -> str:
+    def _format(value: object, nested: bool = False) -> str:
         if isinstance(value, bool):
             return "true" if value else "false"
+        if isinstance(value, RecordValue):
+            fields = ", ".join(f"{name}: {Interpreter._format(item, True)}"
+                               for name, item in value.fields.items())
+            return f"{value.type_name} {{ {fields} }}"
+        if isinstance(value, EnumValue):
+            if not value.values:
+                return f"{value.enum_name}.{value.variant}"
+            items = ", ".join(Interpreter._format(item, True) for item in value.values)
+            return f"{value.enum_name}.{value.variant}({items})"
         return str(value)

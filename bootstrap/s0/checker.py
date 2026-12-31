@@ -5,26 +5,36 @@ from dataclasses import dataclass
 from .ast import (
     Assign,
     Binary,
+    BindPattern,
     Binding,
     Block,
     BoolLit,
     Call,
+    EnumDecl,
     Expr,
     ExprStmt,
     Function,
     If,
     IntLit,
+    MatchExpr,
+    Member,
     Name,
+    Pattern,
     Program,
+    RecordLit,
     Return,
     Stmt,
     StrLit,
     Unary,
+    VariantDecl,
+    VariantPattern,
     While,
+    WildcardPattern,
 )
 from .diagnostics import Span, XDiagnostic
 
 
+PRIMITIVES = frozenset({"i64", "bool", "str", "void"})
 BUILTINS: dict[str, tuple[tuple[str, ...], str]] = {
     "len": (("str",), "i64"),
     "char_at": (("str", "i64"), "str"),
@@ -51,6 +61,8 @@ class TypeChecker:
     def __init__(self, program: Program) -> None:
         self.program = program
         self.functions: dict[str, Function] = {}
+        self.records = {record.name: record for record in program.records}
+        self.enums = {enum.name: enum for enum in program.enums}
         self.scopes: list[dict[str, VarInfo]] = []
         self.return_type = "void"
 
@@ -60,13 +72,63 @@ class TypeChecker:
                 return scope[name]
         return None
 
+    def _known_type(self, name: str) -> bool:
+        return name in PRIMITIVES or name in self.records or name in self.enums
+
     @staticmethod
     def _same(actual: str, expected: str, span: Span, context: str) -> None:
         if actual != expected:
             raise XDiagnostic(span, "X-TYPE-MISMATCH",
                               f"{context}: expected {expected}, found {actual}")
 
+    def _variant(self, enum_name: str, variant_name: str, span: Span) -> VariantDecl:
+        enum = self.enums[enum_name]
+        for variant in enum.variants:
+            if variant.name == variant_name:
+                return variant
+        raise XDiagnostic(span, "X-TYPE-UNKNOWN-VARIANT",
+                          f"{enum_name} has no variant {variant_name}")
+
+    def _is_enum_constructor_base(self, base: Expr) -> str | None:
+        if isinstance(base, Name) and self._lookup(base.name) is None and base.name in self.enums:
+            return base.name
+        return None
+
     def check(self) -> None:
+        seen_type_names: set[str] = set(PRIMITIVES)
+        for record in self.program.records:
+            if record.name in seen_type_names:
+                raise XDiagnostic(record.span, "X-TYPE-DUPLICATE-TYPE",
+                                  f"type {record.name} is already declared")
+            seen_type_names.add(record.name)
+        for enum in self.program.enums:
+            if enum.name in seen_type_names:
+                raise XDiagnostic(enum.span, "X-TYPE-DUPLICATE-TYPE",
+                                  f"type {enum.name} is already declared")
+            seen_type_names.add(enum.name)
+
+        for record in self.program.records:
+            fields: set[str] = set()
+            for field in record.fields:
+                if field.name in fields:
+                    raise XDiagnostic(field.span, "X-TYPE-DUPLICATE-FIELD",
+                                      f"record {record.name} has duplicate field {field.name}")
+                fields.add(field.name)
+                if not self._known_type(field.ty) or field.ty == "void":
+                    raise XDiagnostic(field.span, "X-TYPE-UNKNOWN-TYPE",
+                                      f"field {field.name} has invalid type {field.ty}")
+        for enum in self.program.enums:
+            variants: set[str] = set()
+            for variant in enum.variants:
+                if variant.name in variants:
+                    raise XDiagnostic(variant.span, "X-TYPE-DUPLICATE-VARIANT",
+                                      f"enum {enum.name} has duplicate variant {variant.name}")
+                variants.add(variant.name)
+                for ty in variant.payload:
+                    if not self._known_type(ty) or ty == "void":
+                        raise XDiagnostic(variant.span, "X-TYPE-UNKNOWN-TYPE",
+                                          f"variant {enum.name}.{variant.name} has invalid payload type {ty}")
+
         for fn in self.program.functions:
             if fn.name in self.functions or fn.name in BUILTINS:
                 raise XDiagnostic(fn.span, "X-TYPE-DUPLICATE-FUNCTION",
@@ -77,6 +139,12 @@ class TypeChecker:
                     raise XDiagnostic(param.span, "X-TYPE-DUPLICATE-PARAM",
                                       f"parameter {param.name} is declared twice")
                 seen.add(param.name)
+                if not self._known_type(param.ty) or param.ty == "void":
+                    raise XDiagnostic(param.span, "X-TYPE-UNKNOWN-TYPE",
+                                      f"parameter {param.name} has invalid type {param.ty}")
+            if not self._known_type(fn.return_type):
+                raise XDiagnostic(fn.span, "X-TYPE-UNKNOWN-TYPE",
+                                  f"function {fn.name} has unknown result type {fn.return_type}")
             self.functions[fn.name] = fn
 
         main = self.functions.get("main")
@@ -200,42 +268,175 @@ class TypeChecker:
                 self._same(right, "bool", expression.right.span, f"right operand of {op}")
                 return "bool"
             if op in {"==", "!="}:
-                if left not in {"i64", "bool", "str"}:
+                if left == "void":
                     raise XDiagnostic(expression.left.span, "X-TYPE-EQUALITY",
-                                      f"{op} cannot compare {left}")
+                                      f"{op} cannot compare void")
                 self._same(right, left, expression.right.span, f"right operand of {op}")
                 return "bool"
             raise XDiagnostic(expression.span, "X-TYPE-OPERATOR", f"unsupported operator {op}")
+        if isinstance(expression, Member):
+            if isinstance(expression.base, Name) and self._is_enum_constructor_base(expression.base) is not None:
+                enum_name = self._is_enum_constructor_base(expression.base)
+                assert enum_name is not None
+                variant = self._variant(enum_name, expression.name, expression.span)
+                if variant.payload:
+                    raise XDiagnostic(expression.span, "X-TYPE-CONSTRUCTOR",
+                                      f"{enum_name}.{variant.name} requires {len(variant.payload)} arguments")
+                return enum_name
+            base_ty = self._expr(expression.base)
+            record = self.records.get(base_ty)
+            if record is None:
+                raise XDiagnostic(expression.span, "X-TYPE-MEMBER",
+                                  f"{base_ty} has no fields")
+            for field in record.fields:
+                if field.name == expression.name:
+                    return field.ty
+            raise XDiagnostic(expression.span, "X-TYPE-FIELD",
+                              f"record {record.name} has no field {expression.name}")
+        if isinstance(expression, RecordLit):
+            record = self.records.get(expression.type_name)
+            if record is None:
+                raise XDiagnostic(expression.span, "X-TYPE-UNKNOWN-TYPE",
+                                  f"unknown record type {expression.type_name}")
+            field_types = {field.name: field.ty for field in record.fields}
+            seen: set[str] = set()
+            for init in expression.fields:
+                if init.name in seen:
+                    raise XDiagnostic(init.span, "X-TYPE-FIELD",
+                                      f"field {init.name} is initialized twice")
+                seen.add(init.name)
+                if init.name not in field_types:
+                    raise XDiagnostic(init.span, "X-TYPE-FIELD",
+                                      f"record {record.name} has no field {init.name}")
+                self._same(self._expr(init.expr), field_types[init.name], init.expr.span,
+                           f"field {init.name}")
+            missing = [name for name in field_types if name not in seen]
+            if missing:
+                raise XDiagnostic(expression.span, "X-TYPE-RECORD-FIELDS",
+                                  f"{record.name} is missing fields: {', '.join(missing)}")
+            return record.name
+        if isinstance(expression, MatchExpr):
+            return self._match(expression)
         if isinstance(expression, Call):
             args = [self._expr(arg) for arg in expression.args]
-            if expression.name == "print":
+            if isinstance(expression.callee, Member):
+                enum_name = self._is_enum_constructor_base(expression.callee.base)
+                if enum_name is not None:
+                    variant = self._variant(enum_name, expression.callee.name, expression.callee.span)
+                    if len(args) != len(variant.payload):
+                        raise XDiagnostic(expression.span, "X-TYPE-CALL",
+                                          f"{enum_name}.{variant.name} takes {len(variant.payload)} arguments, found {len(args)}")
+                    for index, (actual, expected) in enumerate(zip(args, variant.payload)):
+                        self._same(actual, expected, expression.args[index].span,
+                                   f"argument {index + 1} of {enum_name}.{variant.name}")
+                    return enum_name
+                raise XDiagnostic(expression.span, "X-TYPE-CALL",
+                                  "only named functions and enum constructors can be called")
+            if not isinstance(expression.callee, Name):
+                raise XDiagnostic(expression.span, "X-TYPE-CALL",
+                                  "only named functions and enum constructors can be called")
+            name = expression.callee.name
+            if name == "print":
                 if len(args) != 1:
                     raise XDiagnostic(expression.span, "X-TYPE-CALL",
                                       "print takes exactly one argument")
                 if args[0] == "void":
                     raise XDiagnostic(expression.span, "X-TYPE-CALL", "print cannot print void")
                 return "void"
-            if expression.name in BUILTINS:
-                params, result = BUILTINS[expression.name]
+            if name in BUILTINS:
+                params, result = BUILTINS[name]
                 if len(args) != len(params):
                     raise XDiagnostic(expression.span, "X-TYPE-CALL",
-                                      f"{expression.name} takes {len(params)} arguments, found {len(args)}")
+                                      f"{name} takes {len(params)} arguments, found {len(args)}")
                 for index, (actual, expected) in enumerate(zip(args, params)):
                     self._same(actual, expected, expression.args[index].span,
-                               f"argument {index + 1} of {expression.name}")
+                               f"argument {index + 1} of {name}")
                 return result
-            fn = self.functions.get(expression.name)
+            fn = self.functions.get(name)
             if fn is None:
                 raise XDiagnostic(expression.span, "X-TYPE-UNKNOWN-FUNCTION",
-                                  f"unknown function {expression.name}")
+                                  f"unknown function {name}")
             if len(args) != len(fn.params):
                 raise XDiagnostic(expression.span, "X-TYPE-CALL",
-                                  f"{expression.name} takes {len(fn.params)} arguments, found {len(args)}")
+                                  f"{name} takes {len(fn.params)} arguments, found {len(args)}")
             for index, (actual, param) in enumerate(zip(args, fn.params)):
                 self._same(actual, param.ty, expression.args[index].span,
-                           f"argument {index + 1} of {expression.name}")
+                           f"argument {index + 1} of {name}")
             return fn.return_type
         raise XDiagnostic(expression.span, "X-TYPE-INTERNAL", "unknown expression node")
+
+    def _match(self, expression: MatchExpr) -> str:
+        scrutinee = self._expr(expression.scrutinee)
+        enum = self.enums.get(scrutinee)
+        if enum is None:
+            raise XDiagnostic(expression.scrutinee.span, "X-TYPE-MATCH",
+                              "match requires an enum value")
+        all_variants = {variant.name for variant in enum.variants}
+        seen_variants: set[str] = set()
+        wildcard_seen = False
+        result_type: str | None = None
+        for arm in expression.arms:
+            bindings: dict[str, str] = {}
+            coverage = self._pattern(arm.pattern, scrutinee, bindings, top_level=True)
+            if coverage == "*":
+                wildcard_seen = True
+            else:
+                if coverage in seen_variants:
+                    raise XDiagnostic(arm.pattern.span, "X-TYPE-UNREACHABLE",
+                                      f"variant {scrutinee}.{coverage} is already covered")
+                seen_variants.add(coverage)
+            scope = {name: VarInfo(ty, False) for name, ty in bindings.items()}
+            self.scopes.append(scope)
+            arm_type = self._expr(arm.body)
+            self.scopes.pop()
+            if result_type is None:
+                result_type = arm_type
+            else:
+                self._same(arm_type, result_type, arm.body.span, "match arm")
+        if not wildcard_seen and seen_variants != all_variants:
+            missing = sorted(all_variants - seen_variants)
+            raise XDiagnostic(expression.span, "X-TYPE-NONEXHAUSTIVE",
+                              f"match does not cover: {', '.join(missing)}")
+        assert result_type is not None
+        return result_type
+
+    def _pattern(self, pattern: Pattern, expected: str, bindings: dict[str, str],
+                 top_level: bool) -> str:
+        if isinstance(pattern, WildcardPattern):
+            return "*"
+        if isinstance(pattern, BindPattern):
+            if pattern.name in bindings:
+                raise XDiagnostic(pattern.span, "X-TYPE-DUPLICATE-BINDING",
+                                  f"pattern binds {pattern.name} more than once")
+            bindings[pattern.name] = expected
+            return "*"
+        if isinstance(pattern, VariantPattern):
+            if expected not in self.enums:
+                raise XDiagnostic(pattern.span, "X-TYPE-MATCH",
+                                  f"{expected} is not an enum")
+            if pattern.enum_name != expected:
+                raise XDiagnostic(pattern.span, "X-TYPE-PATTERN",
+                                  f"pattern is for {pattern.enum_name}, value has type {expected}")
+            if not top_level:
+                raise XDiagnostic(pattern.span, "X-TYPE-PATTERN",
+                                  "nested variant patterns are not supported yet; bind the field first")
+            variant = self._variant(pattern.enum_name, pattern.variant, pattern.span)
+            if len(pattern.args) != len(variant.payload):
+                raise XDiagnostic(pattern.span, "X-TYPE-PATTERN",
+                                  f"{pattern.enum_name}.{variant.name} has {len(variant.payload)} fields, pattern has {len(pattern.args)}")
+            for subpattern, ty in zip(pattern.args, variant.payload):
+                if isinstance(subpattern, WildcardPattern):
+                    continue
+                if isinstance(subpattern, BindPattern):
+                    if subpattern.name in bindings:
+                        raise XDiagnostic(subpattern.span, "X-TYPE-DUPLICATE-BINDING",
+                                          f"pattern binds {subpattern.name} more than once")
+                    bindings[subpattern.name] = ty
+                    continue
+                raise XDiagnostic(subpattern.span, "X-TYPE-PATTERN",
+                                  "variant fields must be bound to a name or _")
+            return variant.name
+        raise XDiagnostic(pattern.span, "X-TYPE-INTERNAL", "unknown pattern node")
 
 
 def check(program: Program) -> None:

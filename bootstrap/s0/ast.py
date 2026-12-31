@@ -54,8 +54,66 @@ class Binary(Expr):
 
 @dataclass(slots=True)
 class Call(Expr):
-    name: str
+    callee: Expr
     args: list[Expr]
+    span: Span
+
+
+@dataclass(slots=True)
+class Member(Expr):
+    base: Expr
+    name: str
+    span: Span
+
+
+@dataclass(slots=True)
+class FieldInit:
+    name: str
+    expr: Expr
+    span: Span
+
+
+@dataclass(slots=True)
+class RecordLit(Expr):
+    type_name: str
+    fields: list[FieldInit]
+    span: Span
+
+
+class Pattern:
+    span: Span
+
+
+@dataclass(slots=True)
+class WildcardPattern(Pattern):
+    span: Span
+
+
+@dataclass(slots=True)
+class BindPattern(Pattern):
+    name: str
+    span: Span
+
+
+@dataclass(slots=True)
+class VariantPattern(Pattern):
+    enum_name: str
+    variant: str
+    args: list[Pattern]
+    span: Span
+
+
+@dataclass(slots=True)
+class MatchArm:
+    pattern: Pattern
+    body: Expr
+    span: Span
+
+
+@dataclass(slots=True)
+class MatchExpr(Expr):
+    scrutinee: Expr
+    arms: list[MatchArm]
     span: Span
 
 
@@ -125,5 +183,35 @@ class Function:
 
 
 @dataclass(slots=True)
+class FieldDecl:
+    name: str
+    ty: str
+    span: Span
+
+
+@dataclass(slots=True)
+class RecordDecl:
+    name: str
+    fields: list[FieldDecl]
+    span: Span
+
+
+@dataclass(slots=True)
+class VariantDecl:
+    name: str
+    payload: list[str]
+    span: Span
+
+
+@dataclass(slots=True)
+class EnumDecl:
+    name: str
+    variants: list[VariantDecl]
+    span: Span
+
+
+@dataclass(slots=True)
 class Program:
+    records: list[RecordDecl] = field(default_factory=list)
+    enums: list[EnumDecl] = field(default_factory=list)
     functions: list[Function] = field(default_factory=list)

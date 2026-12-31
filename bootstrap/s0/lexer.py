@@ -13,6 +13,9 @@ KEYWORDS = frozenset(
         "else",
         "while",
         "requires",
+        "record",
+        "enum",
+        "match",
         "true",
         "false",
         "and",
@@ -26,7 +29,7 @@ KEYWORDS = frozenset(
 )
 TYPES = frozenset({"i64", "bool", "str", "void"})
 ESCAPES = {"\\": "\\", '"': '"', "n": "\n", "t": "\t", "r": "\r", "0": "\0"}
-SINGLE_PUNCTUATION = frozenset("+-*/%(){}:,;=<>")
+SINGLE_PUNCTUATION = frozenset("+-*/%(){}:,;=<>.")
 
 
 @dataclass(frozen=True, slots=True)
@@ -117,7 +120,7 @@ class Lexer:
                         value.append(current)
                 tokens.append(Token("STRING", "".join(value), self._span_from(start, line, col)))
                 continue
-            if self.source.startswith(("==", "!=", "<=", ">="), self.index):
+            if self.source.startswith(("==", "!=", "<=", ">=", "=>"), self.index):
                 self._advance()
                 self._advance()
                 tokens.append(Token(self.source[self.index - 2:self.index], self.source[self.index - 2:self.index],

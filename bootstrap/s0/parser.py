@@ -3,23 +3,36 @@ from __future__ import annotations
 from .ast import (
     Assign,
     Binary,
+    BindPattern,
     Binding,
     Block,
     BoolLit,
     Call,
+    EnumDecl,
     Expr,
     ExprStmt,
+    FieldDecl,
+    FieldInit,
     Function,
     If,
     IntLit,
+    MatchArm,
+    MatchExpr,
+    Member,
     Name,
     Param,
+    Pattern,
     Program,
+    RecordDecl,
+    RecordLit,
     Return,
     Stmt,
     StrLit,
     Unary,
+    VariantDecl,
+    VariantPattern,
     While,
+    WildcardPattern,
 )
 from .diagnostics import Span, XDiagnostic
 from .lexer import TYPES, Token
@@ -74,24 +87,79 @@ class Parser:
                               f"expected {kind}, found {self.current.kind}")
         return self._advance()
 
-    @staticmethod
-    def _join(first: Token, last: Span) -> Span:
-        return Span(first.span.start, last.end, first.span.line, first.span.column)
-
     def parse(self) -> Program:
-        functions: list[Function] = []
+        program = Program()
         while not self._check("EOF"):
-            if not self._check("fn"):
+            if self._check("fn"):
+                program.functions.append(self._function())
+            elif self._check("record"):
+                program.records.append(self._record())
+            elif self._check("enum"):
+                program.enums.append(self._enum())
+            else:
                 raise XDiagnostic(self.current.span, "X-PARSE-TOP",
-                                  "only function declarations are allowed at top level")
-            functions.append(self._function())
-        return Program(functions)
+                                  "expected a fn, record or enum declaration")
+        return program
 
     def _type(self) -> tuple[str, Token]:
         token = self._advance()
-        if token.kind not in TYPES:
+        if token.kind not in TYPES and token.kind != "IDENT":
             raise XDiagnostic(token.span, "X-PARSE-TYPE", f"expected a type, found {token.kind}")
-        return token.kind, token
+        return token.text, token
+
+    def _record(self) -> RecordDecl:
+        start = self._expect("record")
+        name = self._expect("IDENT")
+        self._expect("(")
+        fields: list[FieldDecl] = []
+        if self._check(")"):
+            raise XDiagnostic(self.current.span, "X-PARSE-RECORD", "record needs at least one field")
+        while True:
+            field_name = self._expect("IDENT")
+            self._expect(":")
+            ty, type_token = self._type()
+            fields.append(FieldDecl(field_name.text, ty,
+                                    Span(field_name.span.start, type_token.span.end,
+                                         field_name.span.line, field_name.span.column)))
+            if not self._match(","):
+                break
+            if self._check(")"):
+                break
+        end = self._expect(")")
+        return RecordDecl(name.text, fields,
+                          Span(start.span.start, end.span.end, start.span.line, start.span.column))
+
+    def _enum(self) -> EnumDecl:
+        start = self._expect("enum")
+        name = self._expect("IDENT")
+        self._expect("{")
+        variants: list[VariantDecl] = []
+        if self._check("}"):
+            raise XDiagnostic(self.current.span, "X-PARSE-ENUM", "enum needs at least one variant")
+        while True:
+            variant_name = self._expect("IDENT")
+            payload: list[str] = []
+            end = variant_name.span
+            if self._match("("):
+                if not self._check(")"):
+                    while True:
+                        ty, type_token = self._type()
+                        payload.append(ty)
+                        end = type_token.span
+                        if not self._match(","):
+                            break
+                closing = self._expect(")")
+                end = closing.span
+            variants.append(VariantDecl(variant_name.text, payload,
+                                        Span(variant_name.span.start, end.end,
+                                             variant_name.span.line, variant_name.span.column)))
+            if not self._match(","):
+                break
+            if self._check("}"):
+                break
+        closing = self._expect("}")
+        return EnumDecl(name.text, variants,
+                        Span(start.span.start, closing.span.end, start.span.line, start.span.column))
 
     def _function(self) -> Function:
         start = self._expect("fn")
@@ -201,6 +269,90 @@ class Parser:
                          Span(op.span.start, operand.span.end, op.span.line, op.span.column))
         return self._primary()
 
+    def _postfix(self, expression: Expr) -> Expr:
+        while True:
+            if self._match("."):
+                name = self._expect("IDENT")
+                expression = Member(expression, name.text,
+                                    Span(expression.span.start, name.span.end,
+                                         expression.span.line, expression.span.column))
+            elif self._match("("):
+                args: list[Expr] = []
+                if not self._check(")"):
+                    while True:
+                        args.append(self._expression())
+                        if not self._match(","):
+                            break
+                end = self._expect(")")
+                expression = Call(expression, args,
+                                  Span(expression.span.start, end.span.end,
+                                       expression.span.line, expression.span.column))
+            else:
+                return expression
+
+    def _record_literal(self, name: Token) -> RecordLit:
+        self._expect("(")
+        fields: list[FieldInit] = []
+        while True:
+            field_name = self._expect("IDENT")
+            self._expect(":")
+            expr = self._expression()
+            fields.append(FieldInit(field_name.text, expr,
+                                    Span(field_name.span.start, expr.span.end,
+                                         field_name.span.line, field_name.span.column)))
+            if not self._match(","):
+                break
+            if self._check(")"):
+                break
+        end = self._expect(")")
+        return RecordLit(name.text, fields,
+                         Span(name.span.start, end.span.end, name.span.line, name.span.column))
+
+    def _pattern(self) -> Pattern:
+        token = self.current
+        if token.kind != "IDENT":
+            raise XDiagnostic(token.span, "X-PARSE-PATTERN", "expected a pattern")
+        self._advance()
+        if token.text == "_":
+            return WildcardPattern(token.span)
+        if not self._match("."):
+            return BindPattern(token.text, token.span)
+        variant = self._expect("IDENT")
+        args: list[Pattern] = []
+        end = variant.span
+        if self._match("("):
+            if not self._check(")"):
+                while True:
+                    args.append(self._pattern())
+                    if not self._match(","):
+                        break
+            closing = self._expect(")")
+            end = closing.span
+        return VariantPattern(token.text, variant.text, args,
+                              Span(token.span.start, end.end, token.span.line, token.span.column))
+
+    def _match_expression(self) -> MatchExpr:
+        start = self._expect("match")
+        scrutinee = self._expression()
+        self._expect("{")
+        arms: list[MatchArm] = []
+        if self._check("}"):
+            raise XDiagnostic(self.current.span, "X-PARSE-MATCH", "match needs at least one arm")
+        while True:
+            pattern = self._pattern()
+            self._expect("=>")
+            body = self._expression()
+            arms.append(MatchArm(pattern, body,
+                                 Span(pattern.span.start, body.span.end,
+                                      pattern.span.line, pattern.span.column)))
+            if not self._match(","):
+                break
+            if self._check("}"):
+                break
+        end = self._expect("}")
+        return MatchExpr(scrutinee, arms,
+                         Span(start.span.start, end.span.end, start.span.line, start.span.column))
+
     def _primary(self) -> Expr:
         token = self.current
         if token.kind == "INT":
@@ -209,31 +361,25 @@ class Parser:
             if not I64_MIN <= value <= I64_MAX:
                 raise XDiagnostic(token.span, "X-INT-RANGE", "integer literal is outside i64")
             return IntLit(value, token.span)
-        if token.kind == "true" or token.kind == "false":
+        if token.kind in {"true", "false"}:
             self._advance()
             return BoolLit(token.kind == "true", token.span)
         if token.kind == "STRING":
             self._advance()
             return StrLit(token.text, token.span)
+        if token.kind == "match":
+            return self._postfix(self._match_expression())
         if token.kind == "IDENT":
             self._advance()
-            if self._check("("):
-                self._advance()
-                args: list[Expr] = []
-                if not self._check(")"):
-                    while True:
-                        args.append(self._expression())
-                        if not self._match(","):
-                            break
-                end = self._expect(")")
-                return Call(token.text, args,
-                            Span(token.span.start, end.span.end, token.span.line, token.span.column))
-            return Name(token.text, token.span)
+            if (self._check("(") and self.tokens[self.index + 1].kind == "IDENT"
+                    and self.tokens[self.index + 2].kind == ":"):
+                return self._postfix(self._record_literal(token))
+            return self._postfix(Name(token.text, token.span))
         if token.kind == "(":
             self._advance()
             expression = self._expression()
             self._expect(")")
-            return expression
+            return self._postfix(expression)
         raise XDiagnostic(token.span, "X-PARSE-EXPRESSION",
                           f"expected an expression, found {token.kind}")
 

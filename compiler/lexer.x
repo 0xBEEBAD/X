@@ -30,6 +30,12 @@ fn keyword_kind(word: str) str {
         return "while"
     } else if word == "requires" {
         return "requires"
+    } else if word == "record" {
+        return "record"
+    } else if word == "enum" {
+        return "enum"
+    } else if word == "match" {
+        return "match"
     } else if word == "true" {
         return "true"
     } else if word == "false" {
@@ -164,6 +170,11 @@ fn main() i64 {
             pos = pos + 2
             byte_pos = byte_pos + 2
             col = col + 2
+        } else if ch == "=" and pos + 1 < n and char_at(source, pos + 1) == ">" {
+            print("=>\t" + int_to_str(byte_pos) + "\t" + int_to_str(byte_pos + 2))
+            pos = pos + 2
+            byte_pos = byte_pos + 2
+            col = col + 2
         } else if ch == "!" and pos + 1 < n and char_at(source, pos + 1) == "=" {
             print("!=\t" + int_to_str(byte_pos) + "\t" + int_to_str(byte_pos + 2))
             pos = pos + 2
@@ -181,7 +192,8 @@ fn main() i64 {
             col = col + 2
         } else if ch == "+" or ch == "-" or ch == "*" or ch == "/"
             or ch == "%" or ch == "(" or ch == ")" or ch == "{" or ch == "}"
-            or ch == ":" or ch == "," or ch == ";" or ch == "=" or ch == "<" or ch == ">" {
+            or ch == ":" or ch == "," or ch == ";" or ch == "=" or ch == "<" or ch == ">"
+            or ch == "." {
             print(ch + "\t" + int_to_str(byte_pos) + "\t" + int_to_str(byte_pos + 1))
             pos = pos + 1
             byte_pos = byte_pos + 1

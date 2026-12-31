@@ -143,6 +143,116 @@ class InterpreterTests(unittest.TestCase):
         self.assertEqual(completed.stdout, "sum = 12\n-2\n-1\n")
 
 
+class RecordAndEnumTests(unittest.TestCase):
+    def test_records_fields_nesting_and_structural_equality(self) -> None:
+        source = (
+            "record Point(x: i64, y: i64)"
+            "record Segment(start: Point, end: Point)"
+            "fn length_squared(s: Segment) i64 {"
+            " let dx = s.end.x - s.start.x;"
+            " let dy = s.end.y - s.start.y;"
+            " return dx * dx + dy * dy }"
+            "fn main() i64 {"
+            " let a = Point(x: 1, y: 2);"
+            " let b = Point(y: 5, x: 4);"
+            " let s = Segment(start: a, end: b);"
+            " print(length_squared(s));"
+            " print(b);"
+            " print(a == Point(x: 1, y: 2));"
+            " print(a != b);"
+            " return 0 }"
+        )
+        code, output = run_source(source)
+        self.assertEqual(code, 0)
+        self.assertEqual(output, "18\nPoint { x: 4, y: 5 }\ntrue\ntrue\n")
+
+    def test_recursive_enum_and_exhaustive_match(self) -> None:
+        source = (
+            "enum Expr { Int(i64), Add(Expr, Expr), Mul(Expr, Expr) }"
+            "fn eval(e: Expr) i64 {"
+            " return match e {"
+            "  Expr.Int(n) => n,"
+            "  Expr.Add(a, b) => eval(a) + eval(b),"
+            "  Expr.Mul(a, b) => eval(a) * eval(b)"
+            " } }"
+            "fn main() i64 {"
+            " let e = Expr.Add(Expr.Int(19), Expr.Mul(Expr.Int(6), Expr.Int(7)));"
+            " print(eval(e));"
+            " print(e == Expr.Add(Expr.Int(19), Expr.Mul(Expr.Int(6), Expr.Int(7))));"
+            " return 0 }"
+        )
+        code, output = run_source(source)
+        self.assertEqual(code, 0)
+        self.assertEqual(output, "61\ntrue\n")
+
+    def test_wildcard_and_whole_value_bindings(self) -> None:
+        source = (
+            "enum Color { Red, Green, Blue(i64) }"
+            "fn name(c: Color) str { return match c { Color.Red => \"red\", Color.Green => \"green\", _ => \"other\" } }"
+            "fn keep(c: Color) Color { return match c { other => other } }"
+            "fn main() i64 {"
+            " print(name(Color.Red)); print(name(Color.Blue(7)));"
+            " print(keep(Color.Green)); return 0 }"
+        )
+        code, output = run_source(source)
+        self.assertEqual(code, 0)
+        self.assertEqual(output, "red\nother\nColor.Green\n")
+
+    def test_exhaustiveness_and_pattern_errors(self) -> None:
+        prefix = "enum E { A, B(i64), C(i64, i64) }"
+        cases = {
+            "fn f(e: E) i64 { return match e { E.A => 0, E.B(x) => x } }":
+                "X-TYPE-NONEXHAUSTIVE",
+            "fn f(e: E) i64 { return match e { E.A => 0, E.B(x) => x, E.B(y) => y, E.C(x, y) => x + y } }":
+                "X-TYPE-UNREACHABLE",
+            "enum F { X } fn f(e: E) i64 { return match e { F.X => 0 } }":
+                "X-TYPE-PATTERN",
+            "enum Nested { Wrap(E) } fn f(n: Nested) i64 { return match n { Nested.Wrap(E.A) => 0, _ => 1 } }":
+                "X-TYPE-PATTERN",
+            "fn f(e: E) i64 { return match e { E.A => 0, E.B(x) => x, E.C(x, x) => x } }":
+                "X-TYPE-DUPLICATE-BINDING",
+            "fn f(n: i64) i64 { return match n { _ => 0 } }":
+                "X-TYPE-MATCH",
+        }
+        for body, code in cases.items():
+            source = prefix + body + " fn main() i64 { return 0 }"
+            with self.subTest(code=code), self.assertRaises(XDiagnostic) as caught:
+                program = parse(tokenize(source))
+                check(program)
+            self.assertEqual(caught.exception.code, code)
+
+    def test_constructor_and_record_literal_errors(self) -> None:
+        prefix = "record P(x: i64, y: str) enum E { A(i64), B }"
+        cases = {
+            "fn f() i64 { let p = P(x: 1); return 0 }": "X-TYPE-RECORD-FIELDS",
+            "fn f() i64 { let p = P(x: 1, y: \"a\", z: 2); return 0 }": "X-TYPE-FIELD",
+            "fn f() i64 { let p = P(x: 1, x: 2, y: \"a\"); return 0 }": "X-TYPE-FIELD",
+            "fn f() i64 { let p = P(x: true, y: \"a\"); return 0 }": "X-TYPE-MISMATCH",
+            "fn f() i64 { let p = P(x: 1, y: \"a\"); return p.z }": "X-TYPE-FIELD",
+            "fn f() i64 { let e = E.A; return 0 }": "X-TYPE-CONSTRUCTOR",
+            "fn f() i64 { let e = E.A(true); return 0 }": "X-TYPE-MISMATCH",
+            "fn f() i64 { let e = E.A(1, 2); return 0 }": "X-TYPE-CALL",
+            "fn f() i64 { let e = E.Missing(1); return 0 }": "X-TYPE-UNKNOWN-VARIANT",
+        }
+        for body, code in cases.items():
+            with self.subTest(code=code), self.assertRaises(XDiagnostic) as caught:
+                check(parse(tokenize(prefix + body + " fn main() i64 { return 0 }")))
+            self.assertEqual(caught.exception.code, code)
+
+    def test_declaration_errors(self) -> None:
+        cases = {
+            "record A(x: i64) record A(y: i64) fn main() i64 { return 0 }": "X-TYPE-DUPLICATE-TYPE",
+            "record A(x: Missing) fn main() i64 { return 0 }": "X-TYPE-UNKNOWN-TYPE",
+            "record A(x: i64, x: str) fn main() i64 { return 0 }": "X-TYPE-DUPLICATE-FIELD",
+            "enum E { A, A(i64) } fn main() i64 { return 0 }": "X-TYPE-DUPLICATE-VARIANT",
+            "enum E { A(void) } fn main() i64 { return 0 }": "X-TYPE-UNKNOWN-TYPE",
+        }
+        for source, code in cases.items():
+            with self.subTest(code=code), self.assertRaises(XDiagnostic) as caught:
+                check(parse(tokenize(source)))
+            self.assertEqual(caught.exception.code, code)
+
+
 class XLexerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
@@ -179,6 +289,12 @@ class XLexerTests(unittest.TestCase):
             ' let x = "a\\t\\"\\\\金额"; print(x + "é");'
             ' if x == "é" and not true { while false { return } }'
             ' return x + "z" }\n'
+        )
+
+    def test_x_lexer_recognizes_records_enums_match_and_arrow(self) -> None:
+        self.check_matches_reference(
+            "record Point(x: i64, y: i64) enum Expr { Int(i64), Add(Expr, Expr) }"
+            "fn f(e: Expr) i64 { return match e { Expr.Int(n) => n, Expr.Add(a, b) => a + b } }"
         )
 
     def test_lexical_errors_return_one(self) -> None:
