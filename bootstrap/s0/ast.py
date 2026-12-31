@@ -201,6 +201,7 @@ class Function:
     requires: list[Expr]
     body: Block
     span: Span
+    public: bool = False
 
 
 @dataclass(slots=True)
@@ -215,6 +216,7 @@ class RecordDecl:
     name: str
     fields: list[FieldDecl]
     span: Span
+    public: bool = False
 
 
 @dataclass(slots=True)
@@ -229,10 +231,18 @@ class EnumDecl:
     name: str
     variants: list[VariantDecl]
     span: Span
+    public: bool = False
+
+
+@dataclass(slots=True)
+class ImportDecl:
+    name: str
+    span: Span
 
 
 @dataclass(slots=True)
 class Program:
+    imports: list[ImportDecl] = field(default_factory=list)
     records: list[RecordDecl] = field(default_factory=list)
     enums: list[EnumDecl] = field(default_factory=list)
     functions: list[Function] = field(default_factory=list)

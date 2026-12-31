@@ -16,6 +16,8 @@ KEYWORDS = frozenset(
         "record",
         "enum",
         "match",
+        "import",
+        "pub",
         "true",
         "false",
         "and",

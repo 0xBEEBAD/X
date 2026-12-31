@@ -10,6 +10,7 @@ from pathlib import Path
 from bootstrap.s0.checker import check
 from bootstrap.s0.diagnostics import RuntimeFault, XDiagnostic
 from bootstrap.s0.lexer import tokenize
+from bootstrap.s0.loader import load
 from bootstrap.s0.parser import parse
 from bootstrap.s0.runtime import Interpreter
 
@@ -37,6 +38,13 @@ def reference_tokens(source: str) -> list[str]:
         f"{SOURCE_NAMES.get(token.kind, token.kind)}\t{token.span.start}\t{token.span.end}"
         for token in tokenize(source) if token.kind != "EOF"
     ]
+
+
+def write_module(directory: Path, name: str, source: str) -> Path:
+    path = directory / name
+    with path.open("w", encoding="utf-8", newline="") as handle:
+        handle.write(source)
+    return path
 
 
 class InterpreterTests(unittest.TestCase):
@@ -329,6 +337,257 @@ class ArrayTests(unittest.TestCase):
             self.assertEqual(caught.exception.code, code)
 
 
+class ModuleTests(unittest.TestCase):
+    def test_public_declarations_work_across_imported_modules(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            folder = Path(temporary)
+            write_module(folder, "math.x", (
+                "pub fn add(a: i64, b: i64) i64 { return a + b }\n"
+                "fn hidden() i64 { return 100 }\n"
+            ))
+            write_module(folder, "shapes.x", (
+                "pub record Point(x: i64, y: i64)\n"
+                "pub enum Shape { Circle(i64), Rect(i64, i64), Empty }\n"
+                "pub fn area(s: Shape) i64 {\n"
+                "    return match s {\n"
+                "        Shape.Circle(radius) => radius * radius * 3,\n"
+                "        Shape.Rect(width, height) => width * height,\n"
+                "        Shape.Empty => 0\n"
+                "    }\n"
+                "}\n"
+            ))
+            write_module(folder, "labels.x", (
+                "import math\n"
+                "import shapes\n"
+                "pub fn label(p: Point) str {\n"
+                "    return int_to_str(add(p.x, p.y)) + \":\" + tag()\n"
+                "}\n"
+                "fn tag() str { return \"ok\" }\n"
+            ))
+            main = write_module(folder, "main.x", (
+                "import math\n"
+                "import shapes\n"
+                "import labels\n"
+                "record Scene(first: Point, shapes: [Shape])\n"
+                "fn describe(s: Shape) str {\n"
+                "    return match s {\n"
+                "        Shape.Circle(radius) => \"circle\",\n"
+                "        Shape.Rect(width, height) => \"rect\",\n"
+                "        Shape.Empty => \"empty\"\n"
+                "    }\n"
+                "}\n"
+                "fn main() i64 {\n"
+                "    let p: Point = Point(x: 3, y: 4)\n"
+                "    let r = Shape.Rect(5, 6)\n"
+                "    let scene = Scene(first: p, shapes: [r, Shape.Empty])\n"
+                "    print(add(2, 3))\n"
+                "    print(label(p))\n"
+                "    print(area(scene.shapes[0]))\n"
+                "    print(describe(r))\n"
+                "    print(describe(scene.shapes[1]))\n"
+                "    print(r)\n"
+                "    print(scene.first.x + scene.first.y + len(scene.shapes))\n"
+                "    print(add(add(1, 2), 4))\n"
+                "    return 0\n"
+                "}\n"
+            ))
+            program = load(main)
+            self.assertEqual(
+                sorted(fn.name for fn in program.functions),
+                ["describe", "labels.label", "labels.tag", "main", "math.add", "math.hidden", "shapes.area"],
+            )
+            check(program)
+            output = io.StringIO()
+            code = Interpreter(program, (), folder, output).run()
+            self.assertEqual(code, 0)
+            self.assertEqual(
+                output.getvalue(),
+                "5\n7:ok\n30\nrect\nempty\nshapes.Shape.Rect(5, 6)\n9\n7\n",
+            )
+
+    def test_private_declarations_are_not_imported(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            folder = Path(temporary)
+            write_module(folder, "util.x", (
+                "record Secret(x: i64)\n"
+                "enum Color { Red, Blue }\n"
+                "pub fn make_secret() Secret { return Secret(x: 9) }\n"
+                "fn hidden() i64 { return 41 }\n"
+                "pub fn answer() i64 { return hidden() + 1 }\n"
+                "pub fn pick() Color { return Color.Red }\n"
+            ))
+            main = write_module(folder, "main.x", (
+                "import util\n"
+                "fn main() i64 {\n"
+                "    print(answer())\n"
+                "    print(make_secret().x)\n"
+                "    print(pick())\n"
+                "    return 0\n"
+                "}\n"
+            ))
+            program = load(main)
+            check(program)
+            output = io.StringIO()
+            code = Interpreter(program, (), folder, output).run()
+            self.assertEqual(code, 0)
+            self.assertEqual(output.getvalue(), "42\n9\nutil.Color.Red\n")
+            cases = {
+                "fn main() i64 { return hidden() }": "X-TYPE-UNKNOWN-FUNCTION",
+                "fn main() i64 { let s = Secret(x: 1)\n return s.x }": "X-TYPE-UNKNOWN-TYPE",
+                "fn main() i64 { let c = Color.Red\n return 0 }": "X-TYPE-UNKNOWN-NAME",
+            }
+            for body, code in cases.items():
+                with self.subTest(code=code):
+                    write_module(folder, "main.x", "import util\n" + body + "\n")
+                    with self.assertRaises(XDiagnostic) as caught:
+                        check(load(folder / "main.x"))
+                    self.assertEqual(caught.exception.code, code)
+
+    def assert_module_error(
+        self,
+        files: dict[str, str],
+        entry: str,
+        code: str,
+        source_name: str,
+        message_part: str,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as temporary, self.subTest(code=code, source=source_name):
+            folder = Path(temporary)
+            for name, source in files.items():
+                write_module(folder, name, source)
+            with self.assertRaises(XDiagnostic) as caught:
+                check(load(folder / entry))
+            self.assertEqual(caught.exception.code, code)
+            self.assertEqual(Path(caught.exception.span.source or "").name, source_name)
+            self.assertIn(message_part, caught.exception.message)
+
+    def test_import_errors_are_reported_with_codes_and_sources(self) -> None:
+        util = "pub fn ping() i64 { return 1 }\n"
+        self.assert_module_error(
+            {"main.x": "import absent\nfn main() i64 { return 0 }\n"},
+            "main.x", "X-MODULE-NOT-FOUND", "main.x", "absent",
+        )
+        self.assert_module_error(
+            {"main.x": "import util\nimport util\nfn main() i64 { return 0 }\n", "util.x": util},
+            "main.x", "X-MODULE-DUPLICATE-IMPORT", "main.x", "imported twice",
+        )
+        self.assert_module_error(
+            {
+                "a.x": "import b\nfn main() i64 { return 0 }\n",
+                "b.x": "import a\npub fn ping() i64 { return 1 }\n",
+            },
+            "a.x", "X-MODULE-CYCLE", "b.x", "cycle",
+        )
+        self.assert_module_error(
+            {
+                "main.x": "fn helper() i64 { return 1 }\nimport util\nfn main() i64 { return 0 }\n",
+                "util.x": util,
+            },
+            "main.x", "X-PARSE-IMPORT", "main.x", "before declarations",
+        )
+        self.assert_module_error(
+            {
+                "main.x": "import util\nfn value() i64 { return 1 }\nfn main() i64 { return value() }\n",
+                "util.x": "pub fn value() i64 { return 2 }\n",
+            },
+            "main.x", "X-MODULE-CONFLICT", "main.x", "function value",
+        )
+        self.assert_module_error(
+            {
+                "a.x": "pub fn shared() i64 { return 1 }\n",
+                "b.x": "pub fn shared() i64 { return 2 }\n",
+                "main.x": "import a\nimport b\nfn main() i64 { return shared() }\n",
+            },
+            "main.x", "X-MODULE-CONFLICT", "main.x", "function shared",
+        )
+        self.assert_module_error(
+            {
+                "shapes.x": "pub record Point(x: i64)\n",
+                "main.x": "import shapes\nrecord Point(x: i64)\nfn main() i64 { return 0 }\n",
+            },
+            "main.x", "X-MODULE-CONFLICT", "main.x", "type Point",
+        )
+        self.assert_module_error(
+            {
+                "util.x": "pub fn len(x: i64) i64 { return x }\n",
+                "main.x": "import util\nfn main() i64 { return 0 }\n",
+            },
+            "main.x", "X-MODULE-CONFLICT", "main.x", "function len",
+        )
+        self.assert_module_error(
+            {
+                "util.x": "pub record Point(x: i64)\n",
+                "main.x": "import util\nfn main() i64 { let Point = 1\n return Point }\n",
+            },
+            "main.x", "X-MODULE-VALUE-NAME", "main.x", "Point",
+        )
+        self.assert_module_error(
+            {
+                "util.x": "pub fn value() i64 { return 1 }\npub fn value() i64 { return 2 }\n",
+                "main.x": "import util\nfn main() i64 { return value() }\n",
+            },
+            "main.x", "X-MODULE-DUPLICATE-EXPORT", "util.x", "value",
+        )
+
+    def test_imported_diagnostics_and_faults_keep_the_imported_source(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            folder = Path(temporary)
+            main = write_module(folder, "main.x", "import util\nfn main() i64 { return bad() }\n")
+            util = write_module(folder, "util.x", 'pub fn bad() i64 { return "not an i64" }\n')
+            with self.assertRaises(XDiagnostic) as caught:
+                check(load(main))
+            self.assertEqual(caught.exception.code, "X-TYPE-MISMATCH")
+            self.assertEqual(caught.exception.span.source, str(util))
+            self.assertEqual(caught.exception.span.line, 1)
+
+            write_module(folder, "util.x", "pub fn bad() i64 { let x = }\n")
+            with self.assertRaises(XDiagnostic) as caught:
+                load(main)
+            self.assertEqual(caught.exception.code, "X-PARSE-EXPRESSION")
+            self.assertEqual(caught.exception.span.source, str(util))
+            self.assertEqual(caught.exception.span.line, 1)
+
+            write_module(folder, "util.x", "pub fn bad() i64 {\n let n = 4\n return n / 0\n}\n")
+            program = load(main)
+            check(program)
+            output = io.StringIO()
+            with self.assertRaises(RuntimeFault) as caught:
+                Interpreter(program, (), folder, output).run()
+            self.assertEqual(caught.exception.code, "X-ARITH-DIV-ZERO")
+            self.assertEqual(caught.exception.span.source, str(util))
+            self.assertEqual(caught.exception.span.line, 3)
+
+    def test_cli_reports_imported_sources_and_runs_the_module_example(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            folder = Path(temporary)
+            main = write_module(folder, "main.x", "import util\nfn main() i64 { return bad() }\n")
+            util = write_module(folder, "util.x", 'pub fn bad() i64 { return "not an i64" }\n')
+            completed = subprocess.run(
+                [sys.executable, "-B", "-m", "bootstrap.s0", str(main)],
+                cwd=ROOT, capture_output=True, text=True, encoding="utf-8",
+            )
+            self.assertEqual(completed.returncode, 2, completed.stderr)
+            self.assertIn(f"{util}:1:", completed.stderr)
+            self.assertIn("error[X-TYPE-MISMATCH]", completed.stderr)
+            self.assertNotIn(f"{main}:", completed.stderr)
+
+            write_module(folder, "util.x", "pub fn bad() i64 { let n = 4\n return n / 0 }\n")
+            completed = subprocess.run(
+                [sys.executable, "-B", "-m", "bootstrap.s0", str(main)],
+                cwd=ROOT, capture_output=True, text=True, encoding="utf-8",
+            )
+            self.assertEqual(completed.returncode, 1, completed.stderr)
+            self.assertIn(f"{util}:2:", completed.stderr)
+            self.assertIn("error[X-ARITH-DIV-ZERO]", completed.stderr)
+
+        completed = subprocess.run(
+            [sys.executable, "-B", "-m", "bootstrap.s0", "examples/modules/main.x"],
+            cwd=ROOT, capture_output=True, text=True, encoding="utf-8",
+        )
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        self.assertEqual(completed.stdout, "point 3,4\n30\n11\n")
+
+
 class XLexerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
@@ -377,6 +636,13 @@ class XLexerTests(unittest.TestCase):
         self.check_matches_reference(
             "fn sum(xs: [i64]) i64 { let ys: [[i64]] = [[1], []];"
             " ys[0][0] = 2; push(xs, len(ys)); return xs[0] + ys[0][0] }"
+        )
+
+    def test_x_lexer_recognizes_imports_and_pub(self) -> None:
+        self.check_matches_reference(
+            "import util\npub record Point(x: i64)\npub enum Flag { On, Off }\n"
+            "pub fn show(p: Point) i64 { return p.x }\n"
+            "fn main() i64 { return show(Point(x: 1)) }\n"
         )
 
     def test_lexical_errors_return_one(self) -> None:

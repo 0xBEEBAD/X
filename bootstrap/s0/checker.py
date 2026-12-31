@@ -112,6 +112,9 @@ class TypeChecker:
         return None
 
     def check(self) -> None:
+        if self.program.imports:
+            raise XDiagnostic(self.program.imports[0].span, "X-MODULE-UNRESOLVED",
+                              "imports must be resolved before type checking")
         seen_type_names: set[str] = set(PRIMITIVES)
         for record in self.program.records:
             if record.name in seen_type_names:

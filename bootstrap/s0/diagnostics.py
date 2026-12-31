@@ -7,6 +7,7 @@ class Span:
     end: int
     line: int
     column: int
+    source: str | None = None
 
 
 class XDiagnostic(Exception):

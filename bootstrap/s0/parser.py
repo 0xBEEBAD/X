@@ -16,6 +16,7 @@ from .ast import (
     FieldInit,
     Function,
     If,
+    ImportDecl,
     Index,
     IndexAssign,
     IntLit,
@@ -92,16 +93,29 @@ class Parser:
 
     def parse(self) -> Program:
         program = Program()
+        seen_declaration = False
         while not self._check("EOF"):
+            if self._check("import"):
+                if seen_declaration:
+                    raise XDiagnostic(self.current.span, "X-PARSE-IMPORT",
+                                      "imports must appear before declarations")
+                start = self._advance()
+                name = self._expect("IDENT")
+                program.imports.append(ImportDecl(name.text,
+                                                  Span(start.span.start, name.span.end,
+                                                       start.span.line, start.span.column)))
+                continue
+            seen_declaration = True
+            public = self._match("pub")
             if self._check("fn"):
-                program.functions.append(self._function())
+                program.functions.append(self._function(public))
             elif self._check("record"):
-                program.records.append(self._record())
+                program.records.append(self._record(public))
             elif self._check("enum"):
-                program.enums.append(self._enum())
+                program.enums.append(self._enum(public))
             else:
                 raise XDiagnostic(self.current.span, "X-PARSE-TOP",
-                                  "expected a fn, record or enum declaration")
+                                  "expected an import, fn, record or enum declaration")
         return program
 
     def _type(self) -> tuple[str, Span]:
@@ -116,7 +130,7 @@ class Parser:
             raise XDiagnostic(token.span, "X-PARSE-TYPE", f"expected a type, found {token.kind}")
         return token.text, token.span
 
-    def _record(self) -> RecordDecl:
+    def _record(self, public: bool = False) -> RecordDecl:
         start = self._expect("record")
         name = self._expect("IDENT")
         self._expect("(")
@@ -136,9 +150,10 @@ class Parser:
                 break
         end = self._expect(")")
         return RecordDecl(name.text, fields,
-                          Span(start.span.start, end.span.end, start.span.line, start.span.column))
+                          Span(start.span.start, end.span.end, start.span.line, start.span.column),
+                          public)
 
-    def _enum(self) -> EnumDecl:
+    def _enum(self, public: bool = False) -> EnumDecl:
         start = self._expect("enum")
         name = self._expect("IDENT")
         self._expect("{")
@@ -168,9 +183,10 @@ class Parser:
                 break
         closing = self._expect("}")
         return EnumDecl(name.text, variants,
-                        Span(start.span.start, closing.span.end, start.span.line, start.span.column))
+                        Span(start.span.start, closing.span.end, start.span.line, start.span.column),
+                        public)
 
-    def _function(self) -> Function:
+    def _function(self, public: bool = False) -> Function:
         start = self._expect("fn")
         name = self._expect("IDENT")
         self._expect("(")
@@ -192,7 +208,8 @@ class Parser:
             requires.append(self._expression())
         body = self._block()
         return Function(name.text, params, return_type, requires, body,
-                        Span(start.span.start, body.span.end, start.span.line, start.span.column))
+                        Span(start.span.start, body.span.end, start.span.line, start.span.column),
+                        public)
 
     def _block(self) -> Block:
         start = self._expect("{")

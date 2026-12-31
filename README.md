@@ -14,6 +14,7 @@ Python 3.10 or newer is required. This was tested with CPython 3.14.7.
 ```text
 python -B -m bootstrap.s0 examples/hello.x
 python -B -m bootstrap.s0 examples/expr.x
+python -B -m bootstrap.s0 examples/modules/main.x
 python -B -m bootstrap.s0 compiler/lexer.x examples/hello.x
 python -B -m unittest discover -s tests -v
 ```
@@ -63,9 +64,23 @@ print(xs) // [1, 9, 3, 7]
 
 Arrays are mutable reference values. `let` prevents rebinding `xs`, not changing its elements, and an alias sees element updates. An empty literal gets its type from its annotation or the surrounding parameter, return, field, constructor or match arm. `let xs = []` is rejected because there is nothing to infer the element type from.
 
+Files can be split into modules. Each file is a module named after its file stem, and any imports come before its declarations:
+
+```x
+import shapes
+
+pub fn greet(p: Point) str {
+    return "point " + int_to_str(p.x) + "," + int_to_str(p.y)
+}
+```
+
+`import shapes` loads `shapes.x` beside the importing file. Only `pub fn`, `pub record` and `pub enum` are exported, and importing a module brings those names into scope unqualified; it does not re-export modules that the imported module itself imports. All fields of an imported public record and all variants of an imported public enum are available. Missing modules, duplicate imports, import cycles, exported-name collisions and bindings that reuse a visible type name are diagnosed before the program runs. Diagnostics from imported code report the imported file.
+
+Internally, declarations are qualified by module, so two modules can define the same local name without sharing functions or types. Printed records and enum values show that qualification for imported declarations, for example `shapes.Shape.Rect(5, 6)`.
+
 The S0 built-ins cover printing, string access and UTF-8 length, integer conversion, file reads and writes, and command-line arguments. X identifiers are ASCII for now.
 
-These are still missing: slices, modules and imports, floating point, generics and ownership. There is no Core lowering, LLVM backend, native executable, self-hosted compiler, proof checker or Python runtime yet. S0 is the compiler's bootstrap interpreter, not the Python runtime designed in the plan.
+These are still missing: slices, floating point, generics and ownership. There is no Core lowering, LLVM backend, native executable, self-hosted compiler, proof checker or Python runtime yet. S0 is the compiler's bootstrap interpreter, not the Python runtime designed in the plan.
 
 Contracts currently fail at run time with a diagnostic. They are not proofs, and the compiler does not yet report an obligation as proved.
 

@@ -5,8 +5,7 @@ from pathlib import Path
 
 from .checker import check
 from .diagnostics import RuntimeFault, XDiagnostic
-from .lexer import tokenize
-from .parser import parse
+from .loader import load
 from .runtime import Interpreter
 
 
@@ -17,21 +16,17 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     source_path = Path(args[0])
     try:
-        with source_path.open("r", encoding="utf-8", newline="") as handle:
-            source = handle.read()
-    except (OSError, UnicodeError) as error:
-        print(f"{args[0]}: error[IO]: cannot read source: {error}", file=sys.stderr)
-        return 2
-    try:
-        program = parse(tokenize(source))
+        program = load(source_path)
         check(program)
         return Interpreter(program, tuple(args[1:]), Path.cwd(), sys.stdout).run()
     except RuntimeFault as fault:
-        print(f"{args[0]}:{fault.span.line}:{fault.span.column}: error[{fault.code}]: {fault.message}",
+        source = fault.span.source or args[0]
+        print(f"{source}:{fault.span.line}:{fault.span.column}: error[{fault.code}]: {fault.message}",
               file=sys.stderr)
         return 1
     except XDiagnostic as diagnostic:
-        print(f"{args[0]}:{diagnostic.span.line}:{diagnostic.span.column}: "
+        source = diagnostic.span.source or args[0]
+        print(f"{source}:{diagnostic.span.line}:{diagnostic.span.column}: "
               f"error[{diagnostic.code}]: {diagnostic.message}", file=sys.stderr)
         return 2
 
