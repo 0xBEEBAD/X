@@ -1,0 +1,13 @@
+# Local checkouts consulted while designing X
+/blood/
+/gig/
+/rattle/
+
+# Local planning tools and working notes
+/pstack/
+/dsh-pstack/
+/.audit/
+
+# Python bytecode from the diagram renderer
+__pycache__/
+*.pyc
