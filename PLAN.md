@@ -1,6 +1,6 @@
 # X development plan
 
-**Final revised plan, revision 3. No compiler has been implemented.** This plan and the linked [architecture](docs/ARCHITECTURE.md) are ready for approval. Approval does not itself start a build, install a toolchain or publish a release.
+**Final revised plan, revision 3. Implementation has started with the bootstrap slice described in the [README](README.md); there is no complete compiler or release yet.** This plan and the linked [architecture](docs/ARCHITECTURE.md) are ready for approval. Approval does not itself start a build, install a toolchain or publish a release.
 
 X is a language framework with its own readable systems language, a shared executable intermediate representation and interchangeable backends. X also includes its **own Python-compatible implementation, written in X**. Original Python programs and libraries run on that runtime; CPython is not embedded, started, imported or used as a fallback. An independently installed CPython is only a test oracle. The compiler's cold-bootstrap seed has a separate Python host, described below.
 

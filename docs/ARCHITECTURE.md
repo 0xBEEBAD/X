@@ -1,6 +1,6 @@
 # X architecture
 
-**Revision 3, design for review.** Nothing here describes a working X compiler. The [delivery plan](../PLAN.md) lists the evidence needed to make each claim. This document supersedes the earlier C-first design and the design that delegated Python to CPython. The [language survey](RESEARCH.md) and [repository study](../REPO_RESEARCH.md) remain unchanged.
+**Revision 3, design for review.** The full compiler is still a design. The first bootstrap slice is implemented as described in the [README](../README.md). The [delivery plan](../PLAN.md) lists the evidence needed to make each claim. This document supersedes the earlier C-first design and the design that delegated Python to CPython. The [language survey](RESEARCH.md) and [repository study](../REPO_RESEARCH.md) remain unchanged.
 
 ## Start with the caller
 
