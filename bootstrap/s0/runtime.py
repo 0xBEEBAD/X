@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import TextIO
 
 from .ast import (
+    ArrayLit,
     Assign,
     Binary,
     BindPattern,
@@ -17,6 +18,8 @@ from .ast import (
     ExprStmt,
     Function,
     If,
+    Index,
+    IndexAssign,
     IntLit,
     MatchExpr,
     Member,
@@ -135,6 +138,18 @@ class Interpreter:
         if isinstance(statement, Assign):
             env.assign(statement.name, self._eval(statement.expr, env))
             return
+        if isinstance(statement, IndexAssign):
+            base_value = self._eval(statement.target.base, env)
+            index_value = self._eval(statement.target.index, env)
+            if not isinstance(base_value, list):
+                raise RuntimeFault(statement.target.span, "X-RUNTIME-INDEX",
+                                   "indexed assignment needs an array")
+            index = int(index_value)
+            if not 0 <= index < len(base_value):
+                raise RuntimeFault(statement.target.span, "X-INDEX-BOUNDS",
+                                   "array index is out of range")
+            base_value[index] = self._eval(statement.expr, env)
+            return
         if isinstance(statement, Return):
             raise _Return(None if statement.expr is None else self._eval(statement.expr, env))
         if isinstance(statement, ExprStmt):
@@ -181,6 +196,18 @@ class Interpreter:
             return self._check_i64(-int(value), expression.span)
         if isinstance(expression, Binary):
             return self._binary(expression, env)
+        if isinstance(expression, ArrayLit):
+            return [self._eval(element, env) for element in expression.elements]
+        if isinstance(expression, Index):
+            base_value = self._eval(expression.base, env)
+            index = int(self._eval(expression.index, env))
+            if not isinstance(base_value, list):
+                raise RuntimeFault(expression.span, "X-RUNTIME-INDEX",
+                                   "only arrays can be indexed")
+            if not 0 <= index < len(base_value):
+                raise RuntimeFault(expression.span, "X-INDEX-BOUNDS",
+                                   "array index is out of range")
+            return base_value[index]
         if isinstance(expression, Member):
             base_value: object | None = None
             enum_name: str | None = None
@@ -322,7 +349,13 @@ class Interpreter:
             self.stdout.write(self._format(args[0]) + "\n")
             return None
         if name == "len":
-            return len(str(args[0]))
+            return len(args[0])
+        if name == "push":
+            array = args[0]
+            if not isinstance(array, list):
+                raise RuntimeFault(span, "X-RUNTIME-INDEX", "push expects an array")
+            array.append(args[1])
+            return None
         if name == "char_at":
             text, index = str(args[0]), int(args[1])
             if not 0 <= index < len(text):
@@ -382,4 +415,6 @@ class Interpreter:
                 return f"{value.enum_name}.{value.variant}"
             items = ", ".join(Interpreter._format(item, True) for item in value.values)
             return f"{value.enum_name}.{value.variant}({items})"
+        if isinstance(value, list):
+            return "[" + ", ".join(Interpreter._format(item, True) for item in value) + "]"
         return str(value)

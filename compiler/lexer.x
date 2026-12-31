@@ -193,7 +193,7 @@ fn main() i64 {
         } else if ch == "+" or ch == "-" or ch == "*" or ch == "/"
             or ch == "%" or ch == "(" or ch == ")" or ch == "{" or ch == "}"
             or ch == ":" or ch == "," or ch == ";" or ch == "=" or ch == "<" or ch == ">"
-            or ch == "." {
+            or ch == "." or ch == "[" or ch == "]" {
             print(ch + "\t" + int_to_str(byte_pos) + "\t" + int_to_str(byte_pos + 1))
             pos = pos + 1
             byte_pos = byte_pos + 1

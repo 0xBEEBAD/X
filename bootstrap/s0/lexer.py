@@ -29,7 +29,7 @@ KEYWORDS = frozenset(
 )
 TYPES = frozenset({"i64", "bool", "str", "void"})
 ESCAPES = {"\\": "\\", '"': '"', "n": "\n", "t": "\t", "r": "\r", "0": "\0"}
-SINGLE_PUNCTUATION = frozenset("+-*/%(){}:,;=<>.")
+SINGLE_PUNCTUATION = frozenset("+-*/%(){}:,;=<>.[]")
 
 
 @dataclass(frozen=True, slots=True)

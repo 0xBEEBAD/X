@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from .ast import (
+    ArrayLit,
     Assign,
     Binary,
     BindPattern,
@@ -15,6 +16,8 @@ from .ast import (
     FieldInit,
     Function,
     If,
+    Index,
+    IndexAssign,
     IntLit,
     MatchArm,
     MatchExpr,
@@ -101,11 +104,17 @@ class Parser:
                                   "expected a fn, record or enum declaration")
         return program
 
-    def _type(self) -> tuple[str, Token]:
+    def _type(self) -> tuple[str, Span]:
+        if self._check("["):
+            start = self._advance()
+            inner, _ = self._type()
+            end = self._expect("]")
+            return f"[{inner}]", Span(start.span.start, end.span.end,
+                                      start.span.line, start.span.column)
         token = self._advance()
         if token.kind not in TYPES and token.kind != "IDENT":
             raise XDiagnostic(token.span, "X-PARSE-TYPE", f"expected a type, found {token.kind}")
-        return token.text, token
+        return token.text, token.span
 
     def _record(self) -> RecordDecl:
         start = self._expect("record")
@@ -117,9 +126,9 @@ class Parser:
         while True:
             field_name = self._expect("IDENT")
             self._expect(":")
-            ty, type_token = self._type()
+            ty, type_span = self._type()
             fields.append(FieldDecl(field_name.text, ty,
-                                    Span(field_name.span.start, type_token.span.end,
+                                    Span(field_name.span.start, type_span.end,
                                          field_name.span.line, field_name.span.column)))
             if not self._match(","):
                 break
@@ -143,9 +152,9 @@ class Parser:
             if self._match("("):
                 if not self._check(")"):
                     while True:
-                        ty, type_token = self._type()
+                        ty, type_span = self._type()
                         payload.append(ty)
-                        end = type_token.span
+                        end = type_span
                         if not self._match(","):
                             break
                 closing = self._expect(")")
@@ -170,9 +179,9 @@ class Parser:
             while True:
                 param_name = self._expect("IDENT")
                 self._expect(":")
-                ty, type_token = self._type()
+                ty, type_span = self._type()
                 params.append(Param(param_name.text, ty,
-                                    Span(param_name.span.start, type_token.span.end,
+                                    Span(param_name.span.start, type_span.end,
                                          param_name.span.line, param_name.span.column)))
                 if not self._match(","):
                     break
@@ -203,9 +212,12 @@ class Parser:
         if self._check("let") or self._check("var"):
             start = self._advance()
             name = self._expect("IDENT")
+            annotation: str | None = None
+            if self._match(":"):
+                annotation, _ = self._type()
             self._expect("=")
             expr = self._expression()
-            return Binding(name.text, expr, start.kind == "var",
+            return Binding(name.text, annotation, expr, start.kind == "var",
                            Span(start.span.start, expr.span.end, start.span.line, start.span.column))
         if self._check("return"):
             start = self._advance()
@@ -222,13 +234,16 @@ class Parser:
             body = self._block()
             return While(cond, body, Span(start.span.start, body.span.end,
                                           start.span.line, start.span.column))
-        if self.current.kind == "IDENT" and self.tokens[self.index + 1].kind == "=":
-            name = self._advance()
-            self._advance()
-            expr = self._expression()
-            return Assign(name.text, expr,
-                          Span(name.span.start, expr.span.end, name.span.line, name.span.column))
         expr = self._expression()
+        if self._match("="):
+            rhs = self._expression()
+            span = Span(expr.span.start, rhs.span.end, expr.span.line, expr.span.column)
+            if isinstance(expr, Name):
+                return Assign(expr.name, rhs, span)
+            if isinstance(expr, Index):
+                return IndexAssign(expr, rhs, span)
+            raise XDiagnostic(expr.span, "X-PARSE-ASSIGN",
+                              "assignment target must be a name or array index")
         return ExprStmt(expr, expr.span)
 
     def _if(self) -> If:
@@ -287,6 +302,12 @@ class Parser:
                 expression = Call(expression, args,
                                   Span(expression.span.start, end.span.end,
                                        expression.span.line, expression.span.column))
+            elif self._match("["):
+                index = self._expression()
+                end = self._expect("]")
+                expression = Index(expression, index,
+                                   Span(expression.span.start, end.span.end,
+                                        expression.span.line, expression.span.column))
             else:
                 return expression
 
@@ -367,6 +388,20 @@ class Parser:
         if token.kind == "STRING":
             self._advance()
             return StrLit(token.text, token.span)
+        if token.kind == "[":
+            self._advance()
+            elements: list[Expr] = []
+            if not self._check("]"):
+                while True:
+                    elements.append(self._expression())
+                    if not self._match(","):
+                        break
+                    if self._check("]"):
+                        break
+            end = self._expect("]")
+            return self._postfix(ArrayLit(elements,
+                                          Span(token.span.start, end.span.end,
+                                               token.span.line, token.span.column)))
         if token.kind == "match":
             return self._postfix(self._match_expression())
         if token.kind == "IDENT":

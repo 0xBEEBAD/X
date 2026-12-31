@@ -80,6 +80,19 @@ class RecordLit(Expr):
     span: Span
 
 
+@dataclass(slots=True)
+class ArrayLit(Expr):
+    elements: list[Expr]
+    span: Span
+
+
+@dataclass(slots=True)
+class Index(Expr):
+    base: Expr
+    index: Expr
+    span: Span
+
+
 class Pattern:
     span: Span
 
@@ -120,6 +133,7 @@ class MatchExpr(Expr):
 @dataclass(slots=True)
 class Binding(Stmt):
     name: str
+    annotation: str | None
     expr: Expr
     mutable: bool
     span: Span
@@ -128,6 +142,13 @@ class Binding(Stmt):
 @dataclass(slots=True)
 class Assign(Stmt):
     name: str
+    expr: Expr
+    span: Span
+
+
+@dataclass(slots=True)
+class IndexAssign(Stmt):
+    target: Index
     expr: Expr
     span: Span
 

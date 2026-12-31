@@ -253,6 +253,82 @@ class RecordAndEnumTests(unittest.TestCase):
             self.assertEqual(caught.exception.code, code)
 
 
+class ArrayTests(unittest.TestCase):
+    def test_array_literals_indexing_mutation_push_and_aliasing(self) -> None:
+        source = (
+            "record Bag(items: [i64], label: str)"
+            "fn total(xs: [i64]) i64 {"
+            " var sum = 0; var i = 0;"
+            " while i < len(xs) { sum = sum + xs[i]; i = i + 1 }"
+            " return sum }"
+            "fn main() i64 {"
+            " let xs: [i64] = [1, 2, 3];"
+            " xs[1] = 9; push(xs, 7);"
+            " print(xs); print(total(xs));"
+            " let rows: [[i64]] = [[], [1, 2]];"
+            " rows[0] = [8]; rows[1][0] = 5; print(rows);"
+            " let bag = Bag(items: [4, 5], label: \"x\");"
+            " let alias = bag.items; push(alias, 6);"
+            " print(bag.items); print(bag.items == [4, 5, 6]);"
+            " return 0 }"
+        )
+        code, output = run_source(source)
+        self.assertEqual(code, 0)
+        self.assertEqual(output, "[1, 9, 3, 7]\n20\n[[8], [5, 2]]\n[4, 5, 6]\ntrue\n")
+
+    def test_empty_arrays_get_types_from_context(self) -> None:
+        source = (
+            "record Bag(items: [i64])"
+            "enum Box { Wrap([i64]) }"
+            "enum Flag { On, Off }"
+            "fn make(xs: [i64]) [i64] { push(xs, 3); return xs }"
+            "fn choose(flag: Flag) [i64] {"
+            " return match flag { Flag.On => [1], Flag.Off => [] } }"
+            "fn main() i64 {"
+            " let a: [i64] = [];"
+            " let b = make([]); print(a); print(b);"
+            " let bag = Bag(items: []); print(len(bag.items));"
+            " let box = Box.Wrap([]); print(box);"
+            " print(choose(Flag.Off));"
+            " print(match Flag.On { Flag.On => [2], Flag.Off => [] });"
+            " return 0 }"
+        )
+        code, output = run_source(source)
+        self.assertEqual(code, 0)
+        self.assertEqual(output, "[]\n[3]\n0\nBox.Wrap([])\n[]\n[2]\n")
+
+    def test_array_bounds_faults(self) -> None:
+        sources = {
+            "fn main() i64 { let xs = [1]; return xs[1] }": "X-INDEX-BOUNDS",
+            "fn main() i64 { let xs = [1]; return xs[-1] }": "X-INDEX-BOUNDS",
+            "fn main() i64 { let xs = [1]; xs[1] = 2; return 0 }": "X-INDEX-BOUNDS",
+            "fn main() i64 { let xs = [1]; xs[-1] = 2; return 0 }": "X-INDEX-BOUNDS",
+        }
+        for source, code in sources.items():
+            with self.subTest(code=code), self.assertRaises(RuntimeFault) as caught:
+                run_source(source)
+            self.assertEqual(caught.exception.code, code)
+
+    def test_array_type_errors(self) -> None:
+        cases = {
+            "fn main() i64 { let xs = []; return 0 }": "X-TYPE-EMPTY-ARRAY",
+            "fn main() i64 { let xs = [1, \"a\"]; return 0 }": "X-TYPE-MISMATCH",
+            "fn main() i64 { let xs = [1]; return xs[true] }": "X-TYPE-MISMATCH",
+            "fn main() i64 { let x = 1; return x[0] }": "X-TYPE-INDEX",
+            "fn main() i64 { let x = 1; x[0] = 2; return x }": "X-TYPE-INDEX",
+            "fn main() i64 { let x = 1; push(x, 2); return x }": "X-TYPE-CALL",
+            "fn main() i64 { let xs = [1]; push(xs, \"a\"); return 0 }": "X-TYPE-MISMATCH",
+            "fn main() i64 { print(len(1)); return 0 }": "X-TYPE-CALL",
+            "fn main() i64 { let xs: [Missing] = []; return 0 }": "X-TYPE-UNKNOWN-TYPE",
+            "fn main() i64 { let xs: [i64] = [\"a\"]; return 0 }": "X-TYPE-MISMATCH",
+            "record R(xs: [void]) fn main() i64 { return 0 }": "X-TYPE-UNKNOWN-TYPE",
+        }
+        for source, code in cases.items():
+            with self.subTest(code=code), self.assertRaises(XDiagnostic) as caught:
+                check(parse(tokenize(source)))
+            self.assertEqual(caught.exception.code, code)
+
+
 class XLexerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
@@ -295,6 +371,12 @@ class XLexerTests(unittest.TestCase):
         self.check_matches_reference(
             "record Point(x: i64, y: i64) enum Expr { Int(i64), Add(Expr, Expr) }"
             "fn f(e: Expr) i64 { return match e { Expr.Int(n) => n, Expr.Add(a, b) => a + b } }"
+        )
+
+    def test_x_lexer_recognizes_arrays_and_annotations(self) -> None:
+        self.check_matches_reference(
+            "fn sum(xs: [i64]) i64 { let ys: [[i64]] = [[1], []];"
+            " ys[0][0] = 2; push(xs, len(ys)); return xs[0] + ys[0][0] }"
         )
 
     def test_lexical_errors_return_one(self) -> None:
