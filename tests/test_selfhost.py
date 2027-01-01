@@ -250,6 +250,68 @@ class XSelfhostTests(unittest.TestCase):
             self.assertFalse((s2_dir / "seed.ll").exists(), name)
             self.assertFalse((s2_dir / "seed.core").exists(), name)
 
+    def test_abi_cases_under_s2_and_s3(self) -> None:
+        abi = self.report["abi"]
+        self.assertEqual(sorted(abi), ["export-dll", "extern-helper", "invalid-cabi"])
+        self.assertTrue(self.report["checks"]["abi_cases"])
+        self.assertEqual(self.report["h1"]["abi_tests"], "passed under S2 and S3")
+
+        export = abi["export-dll"]
+        self.assertTrue(export["passed"])
+        self.assertTrue(export["artifacts_equal"])
+        for key in ("ir", "core", "header"):
+            seed_hash = export["seed"][key]["sha256"]
+            self.assertEqual(export["s2"][key]["sha256"], seed_hash, key)
+            self.assertEqual(export["s3"][key]["sha256"], seed_hash, key)
+            self.assertTrue((self.work / export["s2"][key]["path"]).is_file(), key)
+            self.assertTrue((self.work / export["s3"][key]["path"]).is_file(), key)
+        for side in ("s2", "s3"):
+            result = export["sides"][side]
+            self.assertTrue(result["run_matches"], side)
+            self.assertTrue(result["error_matches"], side)
+            self.assertEqual(result["run"], result["expected"], side)
+            self.assertEqual(result["error"]["returncode"], 1, side)
+            self.assertEqual(result["error"]["stdout"], "before\n", side)
+            self.assertIn("error[X-CONTRACT-REQUIRES]: precondition failed in x_nonnegative",
+                          result["error"]["stderr"], side)
+            self.assertGreater(result["build"]["dll"]["bytes"], 0)
+            self.assertGreater(result["build"]["import_library"]["bytes"], 0)
+            self.assertTrue((self.work / result["build"]["dll"]["path"]).is_file())
+            self.assertTrue((self.work / result["build"]["import_library"]["path"]).is_file())
+            self.assertTrue((self.work / result["caller"]["path"]).is_file())
+
+        extern = abi["extern-helper"]
+        self.assertTrue(extern["passed"])
+        self.assertTrue(extern["artifacts_equal"])
+        for key in ("ir", "core", "header"):
+            seed_hash = extern["seed"][key]["sha256"]
+            self.assertEqual(extern["s2"][key]["sha256"], seed_hash, key)
+            self.assertEqual(extern["s3"][key]["sha256"], seed_hash, key)
+        for side in ("s2", "s3"):
+            result = extern["sides"][side]
+            self.assertTrue(result["matches"], side)
+            self.assertEqual(result["run"], result["expected"], side)
+            self.assertEqual(result["run"]["stdout"], "42\n42\n123\n", side)
+            self.assertTrue((self.work / result["build"]["exe"]["path"]).is_file())
+        self.assertTrue((self.work / extern["helper"]["object"]["path"]).is_file())
+
+        invalid = abi["invalid-cabi"]
+        self.assertTrue(invalid["passed"])
+        self.assertTrue(invalid["diagnostics_equal"])
+        self.assertTrue(invalid["outputs_absent"])
+        self.assertEqual(invalid["expected_code"], "X-TYPE-CABI")
+        self.assertEqual(invalid["seed"]["stdout"], invalid["s2"]["stdout"])
+        self.assertEqual(invalid["seed"]["stdout"], invalid["s3"]["stdout"])
+        for side in ("seed", "s2", "s3"):
+            self.assertEqual(invalid[side]["returncode"], 2, side)
+            self.assertEqual(invalid[side]["stderr"], "", side)
+            self.assertIn("error[X-TYPE-CABI]", invalid[side]["stdout"], side)
+        for side in ("s2", "s3"):
+            folder = self.work / "abi" / side / "invalid-cabi"
+            self.assertFalse((folder / "out.ll").exists(), side)
+            self.assertFalse((folder / "out.core").exists(), side)
+            self.assertFalse((folder / "bad.h").exists(), side)
+
 
 if __name__ == "__main__":
     unittest.main()

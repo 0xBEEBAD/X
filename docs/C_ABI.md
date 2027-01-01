@@ -116,9 +116,19 @@ The C ABI path does not add a generated C translation unit. The linker inputs ar
 | C caller (`c_caller.exe`) | `examples/c_abi/c_caller.c`, the X import library, clang's Windows x64 runtime libraries; imports `kernels.dll` and `KERNEL32.dll` |
 | Native X program (`uses_helper.exe`) | LLVM IR compiled to `program.obj`, `xrt.obj`, and the C helper object (`c_helper.obj`), linked by clang; imports only `KERNEL32.dll` |
 | C helper DLL (`c_helper.dll`) | `c_helper.obj` linked by `clang -shared` with `/Brepro`; imports only `KERNEL32.dll` |
-| Native X interpreter (`xrun.exe`) | LLVM IR emitted from `compiler/run.x` (all 13 compiler sources), `program.obj`, `xrt.obj`, linked by clang; imports only `KERNEL32.dll` |
+| Native X interpreter (`xrun.exe`) | LLVM IR emitted from `compiler/run.x` in a fresh copy of all 13 compiler sources, `program.obj`, `xrt.obj`, linked by clang; imports only `KERNEL32.dll` |
 
 The tests record and check these inputs and imports in [test_c_abi.py](../tests/test_c_abi.py). Pure native binaries (the DLL, the native X executable, and `xrun.exe`) do not import Python, the seed, or a Python DLL; the callers and helpers import only `KERNEL32.dll` in addition to the X library where applicable.
+
+## Self-host ABI checks
+
+`tools/selfhost.py` also runs three C ABI cases under both the S2 and S3 native compilers, recorded under `abi` in the self-host report:
+
+- `export-dll` compiles [kernels.x](../examples/c_abi/kernels.x) with the C caller [c_caller.c](../examples/c_abi/c_caller.c). The seed, S2 and S3 must emit byte-identical IR, Core and `kernels.h`; S2 and S3 must build the DLL and import library, run the caller to `ping` and `c calls passed` with status 0, and report the contract precondition failure with status 1 in the error mode.
+- `extern-helper` compiles [uses_helper.x](../examples/c_abi/uses_helper.x), emits an empty-export header, links `c_helper.obj` into a native executable, and requires `42`, `42`, `123` from both S2 and S3.
+- `invalid-cabi` checks that the seed, S2 and S3 reject an unsupported export signature with the same `X-TYPE-CABI` diagnostic, status 2, empty stderr and no IR, Core or header output.
+
+[test_selfhost.py](../tests/test_selfhost.py) checks all three cases, their artifact hashes and their outputs.
 
 ## Limits
 
@@ -128,4 +138,4 @@ The tests record and check these inputs and imports in [test_c_abi.py](../tests/
 - C ABI declarations are limited to the entry module.
 - Generated header identifiers come directly from X names. A record or field named after a C keyword can produce a header that does not compile in C; the header uses `uint8_t` for `bool`.
 - C helpers called from the interpreter engines are looked up by name at each call through the shared `foreign_i64` path; libraries are not unloaded.
-- Self-hosting H1 cases do not exercise C ABI emission yet, so H1 provides no ABI evidence.
+- H1 emissions cover `compiler/emit.x`; C ABI emission and linking are checked separately by the three self-host ABI cases under both S2 and S3. They prove only this slice, not general C ABI coverage.

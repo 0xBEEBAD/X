@@ -12,7 +12,8 @@ record EmitState(
     rnames: [str],
     rectexts: [str],
     recnames: [str],
-    program: CoreProgram
+    program: CoreProgram,
+    entry_allocas: [str]
 )
 
 fn new_state(program: CoreProgram) EmitState {
@@ -28,7 +29,8 @@ fn new_state(program: CoreProgram) EmitState {
         rnames: [],
         rectexts: [],
         recnames: [],
-        program: program
+        program: program,
+        entry_allocas: []
     )
 }
 
@@ -38,6 +40,30 @@ fn emit_line(state: EmitState, text: str) void {
 
 fn emit_global(state: EmitState, text: str) void {
     push(state.globals, text + "\n")
+}
+
+fn child_emit_state(state: EmitState) EmitState {
+    return EmitState(
+        lines: [],
+        globals: state.globals,
+        next_label: state.next_label,
+        next_temp: state.next_temp,
+        next_global: state.next_global,
+        ctexts: state.ctexts,
+        cnames: state.cnames,
+        rtexts: state.rtexts,
+        rnames: state.rnames,
+        rectexts: state.rectexts,
+        recnames: state.recnames,
+        program: state.program,
+        entry_allocas: []
+    )
+}
+
+fn emit_entry_alloca(state: EmitState, element: str) str {
+    let name = next_temp(state)
+    push(state.entry_allocas, "  " + name + " = alloca " + element)
+    return name
 }
 
 fn concat_parts(parts: [str], lo: i64, hi: i64) str {
@@ -663,8 +689,7 @@ fn emit_array_new(state: EmitState, func: CoreFunction, instr: CoreInstr, items:
     if count == 0 {
         push(args, "ptr null")
     } else {
-        let buffer = next_temp(state)
-        emit_line(state, "  " + buffer + " = alloca [" + int_to_str(count) + " x ptr]")
+        let buffer = emit_entry_alloca(state, "[" + int_to_str(count) + " x ptr]")
         var i = 0
         while i < count {
             let boxed = emit_box_slot(state, func, items[i])
@@ -751,8 +776,7 @@ fn emit_record_new(state: EmitState, func: CoreFunction, instr: CoreInstr,
     var values_arg = "ptr null"
     if count > 0 {
         names_arg = "ptr " + record_names_global(state, type_name, fields)
-        let buffer = next_temp(state)
-        emit_line(state, "  " + buffer + " = alloca [" + int_to_str(count) + " x ptr]")
+        let buffer = emit_entry_alloca(state, "[" + int_to_str(count) + " x ptr]")
         var i = 0
         while i < count {
             let boxed = emit_box_slot(state, func, fields[i].value)
@@ -789,8 +813,7 @@ fn emit_enum_new(state: EmitState, func: CoreFunction, instr: CoreInstr,
     let count = len(arguments)
     var values_arg = "ptr null"
     if count > 0 {
-        let buffer = next_temp(state)
-        emit_line(state, "  " + buffer + " = alloca [" + int_to_str(count) + " x ptr]")
+        let buffer = emit_entry_alloca(state, "[" + int_to_str(count) + " x ptr]")
         var i = 0
         while i < count {
             let boxed = emit_box_slot(state, func, arguments[i])
@@ -1125,6 +1148,12 @@ fn emit_block(state: EmitState, func: CoreFunction, block: CoreBlock) void {
 }
 
 fn emit_function(state: EmitState, func: CoreFunction) void {
+    let body = child_emit_state(state)
+    var block_index = 0
+    while block_index < len(func.blocks) {
+        emit_block(body, func, func.blocks[block_index])
+        block_index = block_index + 1
+    }
     var signature = "define " + type_return(func.return_type) + " @" + mangle_function(func.name) + "("
     var i = 0
     while i < len(func.params) {
@@ -1143,14 +1172,19 @@ fn emit_function(state: EmitState, func: CoreFunction) void {
         i = i + 1
     }
     i = 0
+    while i < len(body.entry_allocas) {
+        emit_line(state, body.entry_allocas[i])
+        i = i + 1
+    }
+    i = 0
     while i < len(func.params) {
         emit_store_raw(state, func.params[i].ty, i, "%p" + int_to_str(i))
         i = i + 1
     }
     emit_line(state, "  br label %bb0")
     i = 0
-    while i < len(func.blocks) {
-        emit_block(state, func, func.blocks[i])
+    while i < len(body.lines) {
+        push(state.lines, body.lines[i])
         i = i + 1
     }
     emit_line(state, "}")

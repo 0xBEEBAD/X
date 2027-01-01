@@ -596,6 +596,36 @@ class XNativeTests(unittest.TestCase):
             self.assertEqual((result["native"][opt]["returncode"], result["native"][opt]["stdout"]),
                              (0, expected))
 
+    def test_loop_aggregate_temporaries_do_not_grow_stack(self) -> None:
+        source = r'''record Pair(a: i64, b: i64)
+enum E { Wrap(i64) }
+fn main() i64 {
+    var total = 0
+    var i = 0
+    while i < 200000 {
+        let xs: [i64] = [i, i + 1]
+        let p = Pair(a: xs[0], b: xs[1])
+        let e = E.Wrap(p.a)
+        total = total + xs[1] + p.b + match e { E.Wrap(v) => v }
+        i = i + 1
+    }
+    print(total)
+    return 0
+}
+'''
+        with tempfile.TemporaryDirectory(prefix="x-native-stack-") as temporary:
+            root = Path(temporary)
+            source_dir = root / "src"
+            source_dir.mkdir()
+            write_files(source_dir, {"main.x": source})
+            ir_path = root / "program.ll"
+            self.assertEqual(self.run_emit(source_dir / "main.x", ir_path), (0, ""))
+            for opt in ("0", "2"):
+                executable = self.compile_native(ir_path, root, opt)
+                native = self.run_native(executable, (), root)
+                self.assertEqual((native["returncode"], native["stdout"], native["stderr"]),
+                                 (0, "60000100000\n", ""), opt)
+
     def test_exit_values(self) -> None:
         cases = [
             (r'''fn main() i64 { print("ok"); return 7 }

@@ -1,0 +1,1322 @@
+{
+  "schema": 1,
+  "tool": "tools/perf_report.py",
+  "started_utc": "2027-01-01T09:43:44.747681Z",
+  "elapsed_seconds": 34.55,
+  "platform": {
+    "system": "Windows",
+    "release": "11",
+    "version": "10.0.26100",
+    "machine": "AMD64",
+    "processor": "AMD64 Family 26 Model 68 Stepping 0, AuthenticAMD",
+    "cpu_name": "AMD Ryzen 9 9955HX3D 16-Core Processor",
+    "logical_cpus": 32
+  },
+  "affinity": {
+    "mask": [
+      0
+    ],
+    "requested": [
+      0
+    ],
+    "note": "harness and children pinned to one logical CPU with psutil"
+  },
+  "versions": {
+    "clang": "clang version 22.1.8 (https://github.com/llvm/llvm-project ca7933e47d3a3451d81e72ac174dcb5aa28b59d1)",
+    "python": "3.14.7",
+    "native_compiler": {
+      "path": ".audit/selfhost/s2-build/compiler.exe",
+      "sha256": "5aaf04566eeb7afe610d006e179c9ffdff592ef958e82ca3de43777a09fdaa33"
+    }
+  },
+  "toolchain": {
+    "schema": 1,
+    "platform": "windows-amd64",
+    "abi": "microsoft-x64",
+    "target_triple": "x86_64-pc-windows-msvc19.51.36257",
+    "llvm": {
+      "version": "22.1.8",
+      "clang": "C:\\Program Files\\LLVM\\bin\\clang.exe",
+      "lld_link": "C:\\Program Files\\LLVM\\bin\\lld-link.exe",
+      "lld_version": "22.1.8"
+    },
+    "msvc": {
+      "toolset": "14.51.36231",
+      "compiler_version": "19.51.36257",
+      "path": "C:\\Program Files (x86)\\Microsoft Visual Studio\\18\\BuildTools\\VC\\Tools\\MSVC\\14.51.36231"
+    },
+    "windows_sdk": {
+      "version": "10.0.26100.0",
+      "path": "C:\\Program Files (x86)\\Windows Kits\\10\\Lib\\10.0.26100.0"
+    },
+    "backend": {
+      "emitter": "compiler/llvm.x",
+      "driver": "compiler/emit.x",
+      "ir_extension": ".ll",
+      "debug_flag": "-O0",
+      "optimized_flag": "-O2"
+    },
+    "runtime": {
+      "source": "runtime/xrt.c",
+      "language": "c11",
+      "compile_flags": [
+        "-std=c11",
+        "-c"
+      ],
+      "default_libraries": [
+        "libcmt",
+        "oldnames"
+      ]
+    },
+    "link": {
+      "driver": "clang",
+      "linker": "lld-link"
+    }
+  },
+  "settings": {
+    "optimization": "-O2",
+    "pairs": 30,
+    "warmup": 2,
+    "compile_repeats": 5,
+    "bootstrap_resamples": 5000,
+    "bootstrap_seed": 20270101,
+    "native_compiler_used": true,
+    "selected": []
+  },
+  "runtime_compile": {
+    "command": [
+      "C:\\Program Files\\LLVM\\bin\\clang.exe",
+      "-std=c11",
+      "-c",
+      "-O2",
+      "runtime/xrt.c",
+      "-o",
+      ".audit/perf-round13/runtime/xrt.obj"
+    ],
+    "elapsed_seconds": 0.18497570001636632,
+    "peak_working_set_bytes": 74399744
+  },
+  "compile": {
+    "hello": {
+      "x_cold": {
+        "samples": [
+          0.462365,
+          0.464248,
+          0.464911,
+          0.460757,
+          0.460715
+        ],
+        "median_seconds": 0.4623649000131991,
+        "min_seconds": 0.4607151999953203,
+        "max_seconds": 0.4649109000165481,
+        "peak_working_set_bytes": 32370688,
+        "emit_median_seconds": 0.37733750001643784,
+        "ir_compile_median_seconds": 0.026603400008752942,
+        "link_median_seconds": 0.05842399998800829
+      },
+      "x_warm": {
+        "samples": [
+          0.083744,
+          0.082043,
+          0.085142,
+          0.0838,
+          0.083232
+        ],
+        "median_seconds": 0.08374410000396892,
+        "min_seconds": 0.0820430000021588,
+        "max_seconds": 0.08514239999931306,
+        "peak_working_set_bytes": 27344896,
+        "emit_median_seconds": 0.004297999985283241,
+        "ir_compile_median_seconds": 0.022393499995814636,
+        "link_median_seconds": 0.05654079999658279
+      },
+      "c": {
+        "samples": [
+          0.082959,
+          0.081631,
+          0.086145,
+          0.082258,
+          0.082668
+        ],
+        "median_seconds": 0.08266790001653135,
+        "min_seconds": 0.08163070000591688,
+        "max_seconds": 0.08614460000535473,
+        "peak_working_set_bytes": 18829312,
+        "compile_median_seconds": 0.08266790001653135
+      },
+      "x_cold_over_c": {
+        "median_ratio": 5.593040344810242,
+        "ci95": {
+          "low": 5.367311473783134,
+          "high": 5.664105538476153,
+          "resamples": 5000
+        }
+      },
+      "rounds": [
+        {
+          "round": 0,
+          "x_cold_seconds": 0.4623649000131991,
+          "x_cold_emit_seconds": 0.37733750001643784,
+          "c_seconds": 0.08295859998906963,
+          "x_warm_seconds": 0.08374410000396892,
+          "x_warm_emit_seconds": 0.004101200000150129
+        },
+        {
+          "round": 1,
+          "c_seconds": 0.08163070000591688,
+          "x_cold_seconds": 0.4642481000337284,
+          "x_cold_emit_seconds": 0.37807320000138134,
+          "x_warm_seconds": 0.0820430000021588,
+          "x_warm_emit_seconds": 0.004250600002706051
+        },
+        {
+          "round": 2,
+          "x_cold_seconds": 0.4649109000165481,
+          "x_cold_emit_seconds": 0.37865339999552816,
+          "c_seconds": 0.08614460000535473,
+          "x_warm_seconds": 0.08514239999931306,
+          "x_warm_emit_seconds": 0.004359899990959093
+        },
+        {
+          "round": 3,
+          "c_seconds": 0.082258099981118,
+          "x_cold_seconds": 0.4607571999949869,
+          "x_cold_emit_seconds": 0.37452690000645816,
+          "x_warm_seconds": 0.08380030002444983,
+          "x_warm_emit_seconds": 0.004324100009398535
+        },
+        {
+          "round": 4,
+          "x_cold_seconds": 0.4607151999953203,
+          "x_cold_emit_seconds": 0.3760426999942865,
+          "c_seconds": 0.08266790001653135,
+          "x_warm_seconds": 0.08323229997768067,
+          "x_warm_emit_seconds": 0.004297999985283241
+        }
+      ],
+      "x_warm_over_c": {
+        "median_ratio": 1.0130183540070858,
+        "ci95": {
+          "low": 0.972134062944902,
+          "high": 1.029933020946303,
+          "resamples": 5000
+        }
+      }
+    },
+    "int_accum": {
+      "x_cold": {
+        "samples": [
+          0.495021,
+          0.491729,
+          0.493914,
+          0.496299,
+          0.494346
+        ],
+        "median_seconds": 0.49434640002436936,
+        "min_seconds": 0.4917286999989301,
+        "max_seconds": 0.49629869998898357,
+        "peak_working_set_bytes": 32112640,
+        "emit_median_seconds": 0.4037877000228036,
+        "ir_compile_median_seconds": 0.030508800002280623,
+        "link_median_seconds": 0.05949490002240054
+      },
+      "x_warm": {
+        "samples": [
+          0.094109,
+          0.089033,
+          0.086801,
+          0.088069,
+          0.086404
+        ],
+        "median_seconds": 0.08806949999416247,
+        "min_seconds": 0.08640359999844804,
+        "max_seconds": 0.09410899996873923,
+        "peak_working_set_bytes": 30830592,
+        "emit_median_seconds": 0.005177299986826256,
+        "ir_compile_median_seconds": 0.026201799977570772,
+        "link_median_seconds": 0.05659329998889007
+      },
+      "c": {
+        "samples": [
+          0.087119,
+          0.087856,
+          0.087507,
+          0.085148,
+          0.08718
+        ],
+        "median_seconds": 0.08718029997544363,
+        "min_seconds": 0.08514769998146221,
+        "max_seconds": 0.08785649997298606,
+        "peak_working_set_bytes": 18767872,
+        "compile_median_seconds": 0.08718029997544363
+      },
+      "x_cold_over_c": {
+        "median_ratio": 5.670391133818232,
+        "ci95": {
+          "low": 5.621828779589284,
+          "high": 5.805751654266588,
+          "resamples": 5000
+        }
+      },
+      "rounds": [
+        {
+          "round": 0,
+          "x_cold_seconds": 0.49502099998062477,
+          "x_cold_emit_seconds": 0.40572909999173135,
+          "c_seconds": 0.0871194000064861,
+          "x_warm_seconds": 0.09410899996873923,
+          "x_warm_emit_seconds": 0.005404299998190254
+        },
+        {
+          "round": 1,
+          "c_seconds": 0.08785649997298606,
+          "x_cold_seconds": 0.4917286999989301,
+          "x_cold_emit_seconds": 0.4021162999852095,
+          "x_warm_seconds": 0.08903279999503866,
+          "x_warm_emit_seconds": 0.005241599981673062
+        },
+        {
+          "round": 2,
+          "x_cold_seconds": 0.49391420002211817,
+          "x_cold_emit_seconds": 0.4028765000111889,
+          "c_seconds": 0.08750729999155737,
+          "x_warm_seconds": 0.08680079999612644,
+          "x_warm_emit_seconds": 0.005137600004673004
+        },
+        {
+          "round": 3,
+          "c_seconds": 0.08514769998146221,
+          "x_cold_seconds": 0.49629869998898357,
+          "x_cold_emit_seconds": 0.40506220000679605,
+          "x_warm_seconds": 0.08806949999416247,
+          "x_warm_emit_seconds": 0.005177299986826256
+        },
+        {
+          "round": 4,
+          "x_cold_seconds": 0.49434640002436936,
+          "x_cold_emit_seconds": 0.4037877000228036,
+          "c_seconds": 0.08718029997544363,
+          "x_warm_seconds": 0.08640359999844804,
+          "x_warm_emit_seconds": 0.004992100002709776
+        }
+      ],
+      "x_warm_over_c": {
+        "median_ratio": 1.0101995521805878,
+        "ci95": {
+          "low": 0.9879838147754096,
+          "high": 1.0794755236589828,
+          "resamples": 5000
+        }
+      }
+    },
+    "byte_scan": {
+      "x_cold": {
+        "samples": [
+          0.523517,
+          0.522768,
+          0.526606,
+          0.520312,
+          0.520107
+        ],
+        "median_seconds": 0.5227676999929827,
+        "min_seconds": 0.520107399992412,
+        "max_seconds": 0.5266057999979239,
+        "peak_working_set_bytes": 32436224,
+        "emit_median_seconds": 0.43056149999029003,
+        "ir_compile_median_seconds": 0.03342319998773746,
+        "link_median_seconds": 0.059064800007035956
+      },
+      "x_warm": {
+        "samples": [
+          0.089772,
+          0.091454,
+          0.091731,
+          0.091517,
+          0.093086
+        ],
+        "median_seconds": 0.09151689999271184,
+        "min_seconds": 0.08977220000815578,
+        "max_seconds": 0.09308619998046197,
+        "peak_working_set_bytes": 31825920,
+        "emit_median_seconds": 0.006550899997819215,
+        "ir_compile_median_seconds": 0.028526500012958422,
+        "link_median_seconds": 0.05634820001432672
+      },
+      "c": {
+        "samples": [
+          0.091654,
+          0.088642,
+          0.091381,
+          0.089644,
+          0.091265
+        ],
+        "median_seconds": 0.09126459999242797,
+        "min_seconds": 0.08864170001470484,
+        "max_seconds": 0.09165350001421757,
+        "peak_working_set_bytes": 18784256,
+        "compile_median_seconds": 0.09126459999242797
+      },
+      "x_cold_over_c": {
+        "median_ratio": 5.728044609151364,
+        "ci95": {
+          "low": 5.691667259229048,
+          "high": 5.8975369369750394,
+          "resamples": 5000
+        }
+      },
+      "rounds": [
+        {
+          "round": 0,
+          "x_cold_seconds": 0.5235165000194684,
+          "x_cold_emit_seconds": 0.43074260000139475,
+          "c_seconds": 0.09165350001421757,
+          "x_warm_seconds": 0.08977220000815578,
+          "x_warm_emit_seconds": 0.006534400017699227
+        },
+        {
+          "round": 1,
+          "c_seconds": 0.08864170001470484,
+          "x_cold_seconds": 0.5227676999929827,
+          "x_cold_emit_seconds": 0.43056149999029003,
+          "x_warm_seconds": 0.09145389997866005,
+          "x_warm_emit_seconds": 0.006550899997819215
+        },
+        {
+          "round": 2,
+          "x_cold_seconds": 0.5266057999979239,
+          "x_cold_emit_seconds": 0.4330564999836497,
+          "c_seconds": 0.09138050000183284,
+          "x_warm_seconds": 0.0917308000207413,
+          "x_warm_emit_seconds": 0.006783199991332367
+        },
+        {
+          "round": 3,
+          "c_seconds": 0.08964359998935834,
+          "x_cold_seconds": 0.5203119000070728,
+          "x_cold_emit_seconds": 0.4286601000057999,
+          "x_warm_seconds": 0.09151689999271184,
+          "x_warm_emit_seconds": 0.006914999976288527
+        },
+        {
+          "round": 4,
+          "x_cold_seconds": 0.520107399992412,
+          "x_cold_emit_seconds": 0.42720269999699667,
+          "c_seconds": 0.09126459999242797,
+          "x_warm_seconds": 0.09308619998046197,
+          "x_warm_emit_seconds": 0.006546799995703623
+        }
+      ],
+      "x_warm_over_c": {
+        "median_ratio": 1.002764489191919,
+        "ci95": {
+          "low": 0.9836475480701606,
+          "high": 1.0348492865719408,
+          "resamples": 5000
+        }
+      }
+    },
+    "parser_tokens": {
+      "x_cold": {
+        "samples": [
+          0.620448,
+          0.622402,
+          0.61955,
+          0.618422,
+          0.618777
+        ],
+        "median_seconds": 0.6195499000023119,
+        "min_seconds": 0.6184216999972705,
+        "max_seconds": 0.6224020000081509,
+        "peak_working_set_bytes": 32600064,
+        "emit_median_seconds": 0.5219589000043925,
+        "ir_compile_median_seconds": 0.03860470000654459,
+        "link_median_seconds": 0.059069400012958795
+      },
+      "x_warm": {
+        "samples": [
+          0.111082,
+          0.106936,
+          0.109137,
+          0.105133,
+          0.106484
+        ],
+        "median_seconds": 0.10693569999421015,
+        "min_seconds": 0.10513329997775145,
+        "max_seconds": 0.11108199998852797,
+        "peak_working_set_bytes": 32391168,
+        "emit_median_seconds": 0.014960899978177622,
+        "ir_compile_median_seconds": 0.03480150000541471,
+        "link_median_seconds": 0.056867699982831255
+      },
+      "c": {
+        "samples": [
+          0.098181,
+          0.098556,
+          0.096202,
+          0.100777,
+          0.098063
+        ],
+        "median_seconds": 0.09818110000924207,
+        "min_seconds": 0.09620249998988584,
+        "max_seconds": 0.10077740001725033,
+        "peak_working_set_bytes": 18788352,
+        "compile_median_seconds": 0.09818110000924207
+      },
+      "x_cold_over_c": {
+        "median_ratio": 6.310276620897422,
+        "ci95": {
+          "low": 6.147706726867948,
+          "high": 6.440060290194618,
+          "resamples": 5000
+        }
+      },
+      "rounds": [
+        {
+          "round": 0,
+          "x_cold_seconds": 0.6204476000275463,
+          "x_cold_emit_seconds": 0.5220775000052527,
+          "c_seconds": 0.09818110000924207,
+          "x_warm_seconds": 0.11108199998852797,
+          "x_warm_emit_seconds": 0.0150294000050053
+        },
+        {
+          "round": 1,
+          "c_seconds": 0.09855629998492077,
+          "x_cold_seconds": 0.6224020000081509,
+          "x_cold_emit_seconds": 0.5238890000036918,
+          "x_warm_seconds": 0.10693569999421015,
+          "x_warm_emit_seconds": 0.01526650000596419
+        },
+        {
+          "round": 2,
+          "x_cold_seconds": 0.6195499000023119,
+          "x_cold_emit_seconds": 0.5219589000043925,
+          "c_seconds": 0.09620249998988584,
+          "x_warm_seconds": 0.10913689999142662,
+          "x_warm_emit_seconds": 0.014798899996094406
+        },
+        {
+          "round": 3,
+          "c_seconds": 0.10077740001725033,
+          "x_cold_seconds": 0.6184216999972705,
+          "x_cold_emit_seconds": 0.5214347000000998,
+          "x_warm_seconds": 0.10513329997775145,
+          "x_warm_emit_seconds": 0.014960899978177622
+        },
+        {
+          "round": 4,
+          "x_cold_seconds": 0.6187774000572972,
+          "x_cold_emit_seconds": 0.5206928000261541,
+          "c_seconds": 0.09806349998689257,
+          "x_warm_seconds": 0.10648389998823404,
+          "x_warm_emit_seconds": 0.014883399999234825
+        }
+      ],
+      "x_warm_over_c": {
+        "median_ratio": 1.0891678743072137,
+        "ci95": {
+          "low": 1.0611079465823259,
+          "high": 1.132755816418703,
+          "resamples": 5000
+        }
+      }
+    },
+    "dot_i64": {
+      "x_cold": {
+        "samples": [
+          0.534964,
+          0.524343,
+          0.522257,
+          0.527288,
+          0.52676
+        ],
+        "median_seconds": 0.5267599999788217,
+        "min_seconds": 0.5222570999758318,
+        "max_seconds": 0.5349637999897823,
+        "peak_working_set_bytes": 32456704,
+        "emit_median_seconds": 0.43212129999301396,
+        "ir_compile_median_seconds": 0.03379129999666475,
+        "link_median_seconds": 0.05932939998456277
+      },
+      "x_warm": {
+        "samples": [
+          0.092749,
+          0.093649,
+          0.090867,
+          0.091477,
+          0.093501
+        ],
+        "median_seconds": 0.09274920003372245,
+        "min_seconds": 0.09086660001776181,
+        "max_seconds": 0.09364909998839721,
+        "peak_working_set_bytes": 31961088,
+        "emit_median_seconds": 0.006443299993406981,
+        "ir_compile_median_seconds": 0.028635399998165667,
+        "link_median_seconds": 0.056446499977028
+      },
+      "c": {
+        "samples": [
+          0.091991,
+          0.088904,
+          0.089782,
+          0.088507,
+          0.096715
+        ],
+        "median_seconds": 0.08978189999470487,
+        "min_seconds": 0.08850660000462085,
+        "max_seconds": 0.09671479999087751,
+        "peak_working_set_bytes": 18825216,
+        "compile_median_seconds": 0.08978189999470487
+      },
+      "x_cold_over_c": {
+        "median_ratio": 5.867106844585477,
+        "ci95": {
+          "low": 5.446529383594937,
+          "high": 5.958481609559757,
+          "resamples": 5000
+        }
+      },
+      "rounds": [
+        {
+          "round": 0,
+          "x_cold_seconds": 0.5349637999897823,
+          "x_cold_emit_seconds": 0.44239790001302026,
+          "c_seconds": 0.09199149999767542,
+          "x_warm_seconds": 0.09274920003372245,
+          "x_warm_emit_seconds": 0.006753000023309141
+        },
+        {
+          "round": 1,
+          "c_seconds": 0.08890440000686795,
+          "x_cold_seconds": 0.524342799995793,
+          "x_cold_emit_seconds": 0.43212129999301396,
+          "x_warm_seconds": 0.09364909998839721,
+          "x_warm_emit_seconds": 0.006414299976313487
+        },
+        {
+          "round": 2,
+          "x_cold_seconds": 0.5222570999758318,
+          "x_cold_emit_seconds": 0.42984029999934137,
+          "c_seconds": 0.08978189999470487,
+          "x_warm_seconds": 0.09086660001776181,
+          "x_warm_emit_seconds": 0.006313799996860325
+        },
+        {
+          "round": 3,
+          "c_seconds": 0.08850660000462085,
+          "x_cold_seconds": 0.5272884999867529,
+          "x_cold_emit_seconds": 0.4322719000047073,
+          "x_warm_seconds": 0.09147659997688606,
+          "x_warm_emit_seconds": 0.006443299993406981
+        },
+        {
+          "round": 4,
+          "x_cold_seconds": 0.5267599999788217,
+          "x_cold_emit_seconds": 0.4307801999966614,
+          "c_seconds": 0.09671479999087751,
+          "x_warm_seconds": 0.09350100002484396,
+          "x_warm_emit_seconds": 0.006500400020740926
+        }
+      ],
+      "x_warm_over_c": {
+        "median_ratio": 1.0330500918246615,
+        "ci95": {
+          "low": 0.9589969688452118,
+          "high": 1.0533685619740163,
+          "resamples": 5000
+        }
+      }
+    }
+  },
+  "startup": {
+    "cold": {
+      "x": {
+        "command": [
+          "G:\\dev\\X\\.audit\\perf-round13\\build\\hello\\x-cold\\hello.exe"
+        ],
+        "cwd": "G:\\dev\\X",
+        "elapsed_seconds": 0.006430400011595339,
+        "returncode": 0,
+        "stdout": "42\n",
+        "stderr": "",
+        "peak_working_set_bytes": 3944448,
+        "expected_stdout": "42\n"
+      },
+      "c": {
+        "command": [
+          "G:\\dev\\X\\.audit\\perf-round13\\build\\hello\\c\\hello.exe"
+        ],
+        "cwd": "G:\\dev\\X",
+        "elapsed_seconds": 0.0055198000045493245,
+        "returncode": 0,
+        "stdout": "42\n",
+        "stderr": "",
+        "peak_working_set_bytes": 3915776,
+        "expected_stdout": "42\n"
+      }
+    },
+    "warm_median": {
+      "x": 0.00307799999427516,
+      "c": 0.0030669499828945845
+    },
+    "note": "cold is the first process invocation after the build in this harness; OS file cache was not purged"
+  },
+  "workloads": {
+    "hello": {
+      "description": "process startup and printing 19 + 23",
+      "args": [],
+      "expected_stdout": "42\n",
+      "pairs": 30,
+      "warmup": 2,
+      "x": {
+        "samples": [
+          0.003128,
+          0.00347,
+          0.003096,
+          0.003135,
+          0.003042,
+          0.003057,
+          0.00314,
+          0.003029,
+          0.003093,
+          0.003068,
+          0.003055,
+          0.003017,
+          0.003022,
+          0.003218,
+          0.003271,
+          0.003144,
+          0.003057,
+          0.003063,
+          0.003168,
+          0.003073,
+          0.003165,
+          0.002975,
+          0.003019,
+          0.003083,
+          0.002986,
+          0.00316,
+          0.002987,
+          0.003111,
+          0.00323,
+          0.002985
+        ],
+        "median_seconds": 0.00307799999427516,
+        "min_seconds": 0.00297510001109913,
+        "max_seconds": 0.003470100025879219,
+        "peak_working_set_bytes": 3948544
+      },
+      "c": {
+        "samples": [
+          0.003033,
+          0.003063,
+          0.003176,
+          0.003139,
+          0.003094,
+          0.002989,
+          0.003025,
+          0.003026,
+          0.003182,
+          0.00302,
+          0.00308,
+          0.003257,
+          0.003609,
+          0.003298,
+          0.003141,
+          0.003077,
+          0.00302,
+          0.003051,
+          0.003163,
+          0.003053,
+          0.003068,
+          0.003055,
+          0.003023,
+          0.003134,
+          0.003066,
+          0.002996,
+          0.003042,
+          0.002981,
+          0.003082,
+          0.0033
+        ],
+        "median_seconds": 0.0030669499828945845,
+        "min_seconds": 0.0029810999985784292,
+        "max_seconds": 0.0036085000028833747,
+        "peak_working_set_bytes": 3915776
+      },
+      "x_over_c": {
+        "median_ratio": 1.0036029317211579,
+        "ci95": {
+          "low": 0.9867527310444778,
+          "high": 1.0222777221861081,
+          "resamples": 5000
+        }
+      },
+      "cold_startup": {
+        "x": {
+          "command": [
+            "G:\\dev\\X\\.audit\\perf-round13\\build\\hello\\x-cold\\hello.exe"
+          ],
+          "cwd": "G:\\dev\\X",
+          "elapsed_seconds": 0.006430400011595339,
+          "returncode": 0,
+          "stdout": "42\n",
+          "stderr": "",
+          "peak_working_set_bytes": 3944448,
+          "expected_stdout": "42\n"
+        },
+        "c": {
+          "command": [
+            "G:\\dev\\X\\.audit\\perf-round13\\build\\hello\\c\\hello.exe"
+          ],
+          "cwd": "G:\\dev\\X",
+          "elapsed_seconds": 0.0055198000045493245,
+          "returncode": 0,
+          "stdout": "42\n",
+          "stderr": "",
+          "peak_working_set_bytes": 3915776,
+          "expected_stdout": "42\n"
+        }
+      }
+    },
+    "int_accum": {
+      "description": "checked i64 accumulation over a runtime argc/argv input",
+      "args": [
+        "200000000"
+      ],
+      "expected_stdout": "20000000100000000\n",
+      "pairs": 30,
+      "warmup": 2,
+      "x": {
+        "samples": [
+          0.042778,
+          0.04273,
+          0.042785,
+          0.04275,
+          0.042674,
+          0.042639,
+          0.042883,
+          0.042566,
+          0.042674,
+          0.042736,
+          0.042872,
+          0.042805,
+          0.042596,
+          0.042809,
+          0.042581,
+          0.042926,
+          0.043272,
+          0.042789,
+          0.042729,
+          0.042464,
+          0.042837,
+          0.042714,
+          0.04258,
+          0.04264,
+          0.042956,
+          0.042866,
+          0.042852,
+          0.042706,
+          0.042754,
+          0.042658
+        ],
+        "median_seconds": 0.04274299999815412,
+        "min_seconds": 0.04246379999676719,
+        "max_seconds": 0.04327150000608526,
+        "peak_working_set_bytes": 3944448
+      },
+      "c": {
+        "samples": [
+          0.04301,
+          0.042987,
+          0.042928,
+          0.04325,
+          0.043313,
+          0.043186,
+          0.042763,
+          0.042895,
+          0.043047,
+          0.043358,
+          0.04304,
+          0.043134,
+          0.042905,
+          0.042995,
+          0.043081,
+          0.042872,
+          0.04302,
+          0.043094,
+          0.042837,
+          0.043296,
+          0.043159,
+          0.043037,
+          0.043196,
+          0.043156,
+          0.043182,
+          0.043286,
+          0.043117,
+          0.043289,
+          0.043383,
+          0.043258
+        ],
+        "median_seconds": 0.04310535000695381,
+        "min_seconds": 0.04276310000568628,
+        "max_seconds": 0.04338250000728294,
+        "peak_working_set_bytes": 3907584
+      },
+      "x_over_c": {
+        "median_ratio": 0.9915938506765114,
+        "ci95": {
+          "low": 0.989459850283308,
+          "high": 0.9940034095282079,
+          "resamples": 5000
+        }
+      },
+      "cold_startup": null,
+      "net_of_startup": {
+        "note": "approximate: workload median minus hello median; startup is reported separately",
+        "x_seconds": 0.03966500000387896,
+        "c_seconds": 0.04003840002405923,
+        "x_over_c": 0.9906739525066962
+      }
+    },
+    "byte_scan": {
+      "description": "checked indexed scan over a 256-entry byte table",
+      "args": [
+        "200000"
+      ],
+      "expected_stdout": "8000000\n",
+      "pairs": 30,
+      "warmup": 2,
+      "x": {
+        "samples": [
+          0.11267,
+          0.113699,
+          0.112814,
+          0.112527,
+          0.112423,
+          0.112301,
+          0.113382,
+          0.112612,
+          0.112877,
+          0.112821,
+          0.113009,
+          0.112768,
+          0.113223,
+          0.112908,
+          0.112429,
+          0.112687,
+          0.112523,
+          0.113118,
+          0.112771,
+          0.113169,
+          0.112588,
+          0.112425,
+          0.112878,
+          0.112309,
+          0.112547,
+          0.112981,
+          0.11248,
+          0.112692,
+          0.113493,
+          0.112664
+        ],
+        "median_seconds": 0.11273029999574646,
+        "min_seconds": 0.11230109998723492,
+        "max_seconds": 0.11369869997724891,
+        "peak_working_set_bytes": 3956736
+      },
+      "c": {
+        "samples": [
+          0.015973,
+          0.015332,
+          0.015466,
+          0.016255,
+          0.015342,
+          0.015411,
+          0.015578,
+          0.015381,
+          0.016009,
+          0.015336,
+          0.016071,
+          0.01562,
+          0.01549,
+          0.015273,
+          0.016238,
+          0.015476,
+          0.015411,
+          0.015108,
+          0.015487,
+          0.014952,
+          0.015251,
+          0.015319,
+          0.015193,
+          0.015556,
+          0.01576,
+          0.015949,
+          0.015575,
+          0.01538,
+          0.015546,
+          0.015832
+        ],
+        "median_seconds": 0.015481599999475293,
+        "min_seconds": 0.014952199999243021,
+        "max_seconds": 0.016254999994998798,
+        "peak_working_set_bytes": 3907584
+      },
+      "x_over_c": {
+        "median_ratio": 7.281566504726072,
+        "ci95": {
+          "low": 7.23400163892573,
+          "high": 7.332700205827294,
+          "resamples": 5000
+        }
+      },
+      "cold_startup": null,
+      "net_of_startup": {
+        "note": "approximate: workload median minus hello median; startup is reported separately",
+        "x_seconds": 0.1096523000014713,
+        "c_seconds": 0.012414650016580708,
+        "x_over_c": 8.832492245453745
+      }
+    },
+    "parser_tokens": {
+      "description": "recursive-descent expression parser over a mutated 23-token array",
+      "args": [
+        "100000"
+      ],
+      "expected_stdout": "129965767\n",
+      "pairs": 30,
+      "warmup": 2,
+      "x": {
+        "samples": [
+          0.112897,
+          0.108925,
+          0.109885,
+          0.112251,
+          0.110382,
+          0.108206,
+          0.106556,
+          0.110876,
+          0.112566,
+          0.107665,
+          0.109117,
+          0.106166,
+          0.104502,
+          0.104301,
+          0.108812,
+          0.108095,
+          0.104911,
+          0.109297,
+          0.105506,
+          0.110657,
+          0.11218,
+          0.10841,
+          0.106007,
+          0.104292,
+          0.109069,
+          0.10883,
+          0.106086,
+          0.11233,
+          0.111086,
+          0.110559
+        ],
+        "median_seconds": 0.10887760001060087,
+        "min_seconds": 0.10429210000438616,
+        "max_seconds": 0.11289749998832121,
+        "peak_working_set_bytes": 139173888
+      },
+      "c": {
+        "samples": [
+          0.004623,
+          0.004219,
+          0.004453,
+          0.004392,
+          0.004425,
+          0.004197,
+          0.004694,
+          0.004705,
+          0.004594,
+          0.004494,
+          0.004267,
+          0.004044,
+          0.004486,
+          0.004171,
+          0.004421,
+          0.004192,
+          0.004502,
+          0.004255,
+          0.004499,
+          0.004221,
+          0.004553,
+          0.00423,
+          0.004783,
+          0.004324,
+          0.004789,
+          0.004398,
+          0.004213,
+          0.004319,
+          0.00449,
+          0.004296
+        ],
+        "median_seconds": 0.004409500004840083,
+        "min_seconds": 0.004044200002681464,
+        "max_seconds": 0.00478860002476722,
+        "peak_working_set_bytes": 3923968
+      },
+      "x_over_c": {
+        "median_ratio": 24.691597662113953,
+        "ci95": {
+          "low": 24.154795150264196,
+          "high": 25.499929785943184,
+          "resamples": 5000
+        }
+      },
+      "cold_startup": null,
+      "net_of_startup": {
+        "note": "approximate: workload median minus hello median; startup is reported separately",
+        "x_seconds": 0.10579960001632571,
+        "c_seconds": 0.0013425500219454989,
+        "x_over_c": 78.80495943310235
+      }
+    },
+    "dot_i64": {
+      "description": "checked contiguous i64 dot product over 1024-entry arrays",
+      "args": [
+        "30000"
+      ],
+      "expected_stdout": "2214390000\n",
+      "pairs": 30,
+      "warmup": 2,
+      "x": {
+        "samples": [
+          0.127416,
+          0.127619,
+          0.128565,
+          0.127809,
+          0.127593,
+          0.128329,
+          0.129356,
+          0.128,
+          0.127914,
+          0.128116,
+          0.127812,
+          0.128192,
+          0.128083,
+          0.127798,
+          0.127685,
+          0.128161,
+          0.128062,
+          0.127561,
+          0.12747,
+          0.127979,
+          0.127645,
+          0.12809,
+          0.127589,
+          0.128938,
+          0.128674,
+          0.127512,
+          0.127759,
+          0.127343,
+          0.128181,
+          0.128026
+        ],
+        "median_seconds": 0.12794674999895506,
+        "min_seconds": 0.12734310000087135,
+        "max_seconds": 0.12935649999417365,
+        "peak_working_set_bytes": 4067328
+      },
+      "c": {
+        "samples": [
+          0.010637,
+          0.010296,
+          0.010446,
+          0.010277,
+          0.010656,
+          0.010363,
+          0.01068,
+          0.01053,
+          0.010517,
+          0.010191,
+          0.010289,
+          0.010426,
+          0.010477,
+          0.010327,
+          0.010376,
+          0.010283,
+          0.010689,
+          0.010298,
+          0.010327,
+          0.010472,
+          0.010381,
+          0.010273,
+          0.010392,
+          0.010487,
+          0.010527,
+          0.010452,
+          0.010571,
+          0.0105,
+          0.010379,
+          0.010343
+        ],
+        "median_seconds": 0.01040899999497924,
+        "min_seconds": 0.010190900007728487,
+        "max_seconds": 0.010688999987905845,
+        "peak_working_set_bytes": 3915776
+      },
+      "x_over_c": {
+        "median_ratio": 12.29193486988855,
+        "ci95": {
+          "low": 12.198862275263634,
+          "high": 12.36068762167405,
+          "resamples": 5000
+        }
+      },
+      "cold_startup": null,
+      "net_of_startup": {
+        "note": "approximate: workload median minus hello median; startup is reported separately",
+        "x_seconds": 0.1248687500046799,
+        "c_seconds": 0.0073420500120846555,
+        "x_over_c": 17.00734124653905
+      }
+    }
+  },
+  "artifacts": {
+    "hello": {
+      "x_exe": {
+        "path": ".audit/perf-round13/build/hello/x-cold/hello.exe",
+        "bytes": 198144,
+        "sha256": "2a61f04194b4d585e70512be29bb0b29c8d65e6befda28dca7fcd6fb691e009e"
+      },
+      "c_exe": {
+        "path": ".audit/perf-round13/build/hello/c/hello.exe",
+        "bytes": 146944,
+        "sha256": "3595ce8f88d397bb5f976be7197534f03d4997651cf89482080fc7c916c57d58"
+      },
+      "x_ir": {
+        "path": ".audit/perf-round13/build/hello/x-cold/hello.ll",
+        "bytes": 2878,
+        "sha256": "11415495edc2d2a2794d702098308b204e5b17bb71799e2907f14f72c2a43227"
+      },
+      "x_asm": {
+        "path": "benchmarks/results/asm/hello-x.s",
+        "bytes": 1132,
+        "sha256": "eee66af4c9c01f2a9daf66a101510931235323729081addb95b9aa72cfac43f8"
+      },
+      "c_asm": {
+        "path": "benchmarks/results/asm/hello-c.s",
+        "bytes": 3425,
+        "sha256": "a79641a37e8db85128a33635dc32df46b191779d9d3f8c06b36a996df92cbde4"
+      }
+    },
+    "int_accum": {
+      "x_exe": {
+        "path": ".audit/perf-round13/build/int_accum/x-cold/int_accum.exe",
+        "bytes": 198656,
+        "sha256": "71b962d29ade8995f30b35109baf95bbf152b1af5bf42ec33d4e05bad01ac90d"
+      },
+      "c_exe": {
+        "path": ".audit/perf-round13/build/int_accum/c/int_accum.exe",
+        "bytes": 148480,
+        "sha256": "3f481e13662a013d67772bc1a27cefb3b0993ed1e0120aacc0623699d456b9db"
+      },
+      "x_ir": {
+        "path": ".audit/perf-round13/build/int_accum/x-cold/int_accum.ll",
+        "bytes": 7038,
+        "sha256": "a91a0836a125b9234bce3991df2610440629678fb62ca96d567d94682df31b78"
+      },
+      "x_asm": {
+        "path": "benchmarks/results/asm/int_accum-x.s",
+        "bytes": 4798,
+        "sha256": "45ca429b01e0f1107b8d77c171aa79c379b80b4788556bfcf0d493c3bd112cd6"
+      },
+      "c_asm": {
+        "path": "benchmarks/results/asm/int_accum-c.s",
+        "bytes": 4961,
+        "sha256": "f2eb084d682f4193c54b4758197da2867253a7766c22ada95c4063a365c29a7e"
+      }
+    },
+    "byte_scan": {
+      "x_exe": {
+        "path": ".audit/perf-round13/build/byte_scan/x-cold/byte_scan.exe",
+        "bytes": 198656,
+        "sha256": "782fd69f6a4304abc9286aa322f5ba5a33359b92bbcf336ff3ec569e542ec4b7"
+      },
+      "c_exe": {
+        "path": ".audit/perf-round13/build/byte_scan/c/byte_scan.exe",
+        "bytes": 148480,
+        "sha256": "3f3ef8ecc97f0e91f8d66e22c9381bddaa5b70652cd74cdc29db1a09550e3b02"
+      },
+      "x_ir": {
+        "path": ".audit/perf-round13/build/byte_scan/x-cold/byte_scan.ll",
+        "bytes": 12398,
+        "sha256": "c54cf76245c6190c5db834de281101a05c71bc89fd072db482f96b7c541b00ea"
+      },
+      "x_asm": {
+        "path": "benchmarks/results/asm/byte_scan-x.s",
+        "bytes": 6562,
+        "sha256": "53d95b33f79c974f2f93f12fcda50064f3669aebfa730646da7e19d2ceb1c209"
+      },
+      "c_asm": {
+        "path": "benchmarks/results/asm/byte_scan-c.s",
+        "bytes": 10826,
+        "sha256": "1816a8eed6753dc3945755cb1b14d7e7856c2b24cbb3d53a541b1130b9a5bc55"
+      }
+    },
+    "parser_tokens": {
+      "x_exe": {
+        "path": ".audit/perf-round13/build/parser_tokens/x-cold/parser_tokens.exe",
+        "bytes": 200704,
+        "sha256": "427459fc81484a8b8a0eaa435b63afc206a12d1f9d329bc53828037368999217"
+      },
+      "c_exe": {
+        "path": ".audit/perf-round13/build/parser_tokens/c/parser_tokens.exe",
+        "bytes": 148992,
+        "sha256": "e915e2d7cdb80bb02fbf8e82f86ec1d28ac9921ea4e448fd991ce92a20fd1247"
+      },
+      "x_ir": {
+        "path": ".audit/perf-round13/build/parser_tokens/x-cold/parser_tokens.ll",
+        "bytes": 30594,
+        "sha256": "08816a3b6dd4e4f74ac456b936943c27f4dfdd466a75b13ec3c4e6ea498ca347"
+      },
+      "x_asm": {
+        "path": "benchmarks/results/asm/parser_tokens-x.s",
+        "bytes": 17733,
+        "sha256": "ce88ba95afed3df739c87c11b172f1f7ef89ce7fc6a6200e9e706cbe414c0d56"
+      },
+      "c_asm": {
+        "path": "benchmarks/results/asm/parser_tokens-c.s",
+        "bytes": 12484,
+        "sha256": "bb3551821399548eda357b4c238a08631433d51fbc7a50636cfa14916e09c54c"
+      }
+    },
+    "dot_i64": {
+      "x_exe": {
+        "path": ".audit/perf-round13/build/dot_i64/x-cold/dot_i64.exe",
+        "bytes": 199168,
+        "sha256": "32a410543dac8bba194c963279d155c964e63aa2183da44ca6276674747cecfb"
+      },
+      "c_exe": {
+        "path": ".audit/perf-round13/build/dot_i64/c/dot_i64.exe",
+        "bytes": 148992,
+        "sha256": "121d91f8bf70c450024ce16068a2913fadc042b69cc17d6cf25b6a5850f32fdc"
+      },
+      "x_ir": {
+        "path": ".audit/perf-round13/build/dot_i64/x-cold/dot_i64.ll",
+        "bytes": 13525,
+        "sha256": "44859fc88eb8bc264ea9db1a4b28f5fad83b7b245923465c52ce30810439d8a8"
+      },
+      "x_asm": {
+        "path": "benchmarks/results/asm/dot_i64-x.s",
+        "bytes": 7330,
+        "sha256": "9b47ab6c57a01a8a8a83829cec04186fffe867451cb9cb7b88dc83cb6afccc93"
+      },
+      "c_asm": {
+        "path": "benchmarks/results/asm/dot_i64-c.s",
+        "bytes": 13320,
+        "sha256": "2501c33623c591a8ca655831e4fef2f4d7226feb5eb7f7e3ead27037fec385e3"
+      }
+    }
+  },
+  "work_dir": ".audit/perf-round13",
+  "passed": true
+}

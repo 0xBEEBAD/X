@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -138,10 +139,12 @@ def seed_environment() -> dict[str, str]:
 
 
 def start_emit(executable: Path, cwd: Path, entry: str, ir_name: str,
-               core_name: str | None = None) -> dict[str, object]:
+               core_name: str | None = None, header_name: str | None = None) -> dict[str, object]:
     command = [str(executable), entry, ir_name]
-    if core_name is not None:
-        command.append(core_name)
+    if core_name is not None or header_name is not None:
+        command.append(core_name if core_name is not None else "")
+    if header_name is not None:
+        command.append(header_name)
     try:
         process = subprocess.Popen(command, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                    text=True, encoding="utf-8", errors="replace")
@@ -152,6 +155,7 @@ def start_emit(executable: Path, cwd: Path, entry: str, ir_name: str,
         "cwd": cwd,
         "ir_name": ir_name,
         "core_name": core_name,
+        "header_name": header_name,
         "process": process,
         "started": time.perf_counter(),
     }
@@ -168,6 +172,7 @@ def collect_emit(job: dict[str, object]) -> dict[str, object]:
     elapsed = time.perf_counter() - float(job["started"])
     cwd: Path = job["cwd"]  # type: ignore[assignment]
     core_name = job["core_name"]
+    header_name = job["header_name"]
     return {
         "command": job["command"],
         "returncode": process.returncode,
@@ -178,20 +183,23 @@ def collect_emit(job: dict[str, object]) -> dict[str, object]:
         "ir_name": job["ir_name"],
         "ir_path": cwd / str(job["ir_name"]),
         "core_path": cwd / str(core_name) if core_name is not None else None,
+        "header_path": cwd / str(header_name) if header_name is not None else None,
     }
 
 
 def emit_native(executable: Path, cwd: Path, entry: str, ir_name: str,
-                core_name: str | None = None) -> dict[str, object]:
-    return collect_emit(start_emit(executable, cwd, entry, ir_name, core_name))
+                core_name: str | None = None, header_name: str | None = None) -> dict[str, object]:
+    return collect_emit(start_emit(executable, cwd, entry, ir_name, core_name, header_name))
 
 
 def run_seed_emit(cwd: Path, program_path: Path, entry: str, ir_name: str,
-                  core_name: str | None = None) -> dict[str, object]:
+                  core_name: str | None = None, header_name: str | None = None) -> dict[str, object]:
     command = [sys.executable, "-X", "utf8", "-B", "-m", "bootstrap.s0",
                str(program_path), entry, ir_name]
-    if core_name is not None:
-        command.append(core_name)
+    if core_name is not None or header_name is not None:
+        command.append(core_name if core_name is not None else "")
+    if header_name is not None:
+        command.append(header_name)
     started = time.perf_counter()
     completed = run_command(command, cwd=cwd, env=seed_environment())
     elapsed = time.perf_counter() - started
@@ -205,6 +213,7 @@ def run_seed_emit(cwd: Path, program_path: Path, entry: str, ir_name: str,
         "ir_name": ir_name,
         "ir_path": cwd / ir_name,
         "core_path": cwd / core_name if core_name is not None else None,
+        "header_path": cwd / header_name if header_name is not None else None,
     }
 
 
@@ -220,6 +229,9 @@ def validate_emit(label: str, result: dict[str, object]) -> None:
     core_path = result["core_path"]
     if core_path is not None and not Path(core_path).is_file():
         raise SelfhostError(f"{label} did not write {core_path}")
+    header_path = result["header_path"]
+    if header_path is not None and not Path(header_path).is_file():
+        raise SelfhostError(f"{label} did not write {header_path}")
 
 
 def copy_source_tree(destination: Path, manifest: dict[str, object],
@@ -242,7 +254,7 @@ def copy_source_tree(destination: Path, manifest: dict[str, object],
 
 def build_executable(work: Path, ir_path: Path, build_dir: Path, exe_name: str,
                      clang: Path, manifest: dict[str, object], toolchain: dict[str, object],
-                     runtime_hash: str) -> dict[str, object]:
+                     runtime_hash: str, extra_objects: list[Path] | None = None) -> dict[str, object]:
     build_dir.mkdir(parents=True, exist_ok=False)
     shutil.copyfile(ir_path, build_dir / "program.ll")
     shutil.copyfile(ROOT / manifest["runtime"], build_dir / "xrt.c")
@@ -256,7 +268,8 @@ def build_executable(work: Path, ir_path: Path, build_dir: Path, exe_name: str,
     program_result = run_command([str(clang), opt, "-c", "program.ll", "-o", "program.obj"], build_dir)
     require_success("IR compilation", program_result)
     link_flags = [f"-Wl,{flag}" for flag in manifest["link_flags"]]
-    link_result = run_command([str(clang), *link_flags, "-o", exe_name, "program.obj", "xrt.obj"], build_dir)
+    link_inputs = ["program.obj", "xrt.obj", *(str(item.resolve()) for item in (extra_objects or []))]
+    link_result = run_command([str(clang), *link_flags, "-o", exe_name, *link_inputs], build_dir)
     require_success("linking", link_result)
     elapsed = time.perf_counter() - started
     exe_path = build_dir / exe_name
@@ -266,6 +279,42 @@ def build_executable(work: Path, ir_path: Path, build_dir: Path, exe_name: str,
         "build_dir": build_dir.relative_to(work).as_posix(),
         "elapsed_seconds": round(elapsed, 3),
         "exe": relative_record(exe_path, work),
+        "program_obj_sha256": file_record(build_dir / "program.obj")["sha256"],
+        "runtime_obj_sha256": file_record(build_dir / "xrt.obj")["sha256"],
+    }
+
+
+def build_shared_library(work: Path, ir_path: Path, build_dir: Path, dll_name: str,
+                         import_name: str, clang: Path, manifest: dict[str, object],
+                         toolchain: dict[str, object], runtime_hash: str) -> dict[str, object]:
+    build_dir.mkdir(parents=True, exist_ok=False)
+    shutil.copyfile(ir_path, build_dir / "program.ll")
+    shutil.copyfile(ROOT / manifest["runtime"], build_dir / "xrt.c")
+    if file_record(build_dir / "xrt.c")["sha256"] != runtime_hash:
+        raise SelfhostError("runtime source changed while copying into a shared build directory")
+    opt = manifest["optimization"]
+    runtime_flags = toolchain["runtime"]["compile_flags"]
+    started = time.perf_counter()
+    runtime_result = run_command([str(clang), *runtime_flags, opt, "xrt.c", "-o", "xrt.obj"], build_dir)
+    require_success("shared runtime compilation", runtime_result)
+    program_result = run_command([str(clang), opt, "-c", "program.ll", "-o", "program.obj"], build_dir)
+    require_success("shared IR compilation", program_result)
+    link_flags = [f"-Wl,{flag}" for flag in manifest["link_flags"]]
+    link_result = run_command([str(clang), "-shared", *link_flags, "-o", dll_name,
+                               "program.obj", "xrt.obj", f"-Wl,/implib:{import_name}"], build_dir)
+    require_success("shared linking", link_result)
+    elapsed = time.perf_counter() - started
+    dll_path = build_dir / dll_name
+    import_path = build_dir / import_name
+    if not dll_path.is_file():
+        raise SelfhostError(f"linker did not write {dll_path}")
+    if not import_path.is_file():
+        raise SelfhostError(f"linker did not write {import_path}")
+    return {
+        "build_dir": build_dir.relative_to(work).as_posix(),
+        "elapsed_seconds": round(elapsed, 3),
+        "dll": relative_record(dll_path, work),
+        "import_library": relative_record(import_path, work),
         "program_obj_sha256": file_record(build_dir / "program.obj")["sha256"],
         "runtime_obj_sha256": file_record(build_dir / "xrt.obj")["sha256"],
     }
@@ -391,6 +440,217 @@ def run_negative_cases(work: Path, s2_exe: Path, s3_exe: Path) -> dict[str, obje
             "outputs_absent": seed_absent and s2_absent and s3_absent,
             "passed": seed_ok and s2_ok and s3_ok and diagnostics_equal,
         }
+    return results
+
+
+def run_abi_cases(work: Path, s2_exe: Path, s3_exe: Path, clang: Path,
+                  manifest: dict[str, object], toolchain: dict[str, object],
+                  runtime_hash: str) -> dict[str, object]:
+    results: dict[str, object] = {}
+
+    def emit_three(name: str, files: dict[str, str], entry: str,
+                   header_name: str | None) -> tuple[dict[str, Path], dict[str, dict[str, object]]]:
+        directories = {
+            "seed": work / "abi" / "seed" / name,
+            "s2": work / "abi" / "s2" / name,
+            "s3": work / "abi" / "s3" / name,
+        }
+        for directory in directories.values():
+            write_case_files(directory, files)
+        emits = {
+            "seed": run_seed_emit(directories["seed"], ROOT / "compiler" / "emit.x",
+                                  entry, "out.ll", "out.core", header_name),
+            "s2": emit_native(s2_exe, directories["s2"], entry, "out.ll", "out.core", header_name),
+            "s3": emit_native(s3_exe, directories["s3"], entry, "out.ll", "out.core", header_name),
+        }
+        records: dict[str, dict[str, object]] = {}
+        for side, directory in directories.items():
+            emit_result = emits[side]
+            validate_emit(f"ABI case {name}: {side}", emit_result)
+            record = {
+                "elapsed_seconds": emit_result["elapsed_seconds"],
+                "ir": relative_record(directory / "out.ll", work),
+                "core": relative_record(directory / "out.core", work),
+            }
+            if header_name is not None:
+                record["header"] = relative_record(directory / header_name, work)
+            records[side] = record
+        return directories, records
+
+    def artifacts_equal(records: dict[str, dict[str, object]]) -> bool:
+        for key in ("ir", "core", "header"):
+            if all(key in records[side] for side in ("seed", "s2", "s3")):
+                hashes = {records[side][key]["sha256"] for side in ("seed", "s2", "s3")}  # type: ignore[index]
+                if len(hashes) != 1:
+                    return False
+        return True
+
+    # Positive export ABI: S2 and S3 emit the DLL, generated header and C caller.
+    name = "export-dll"
+    export_files = {
+        "main.x": (ROOT / "examples" / "c_abi" / "kernels.x").read_text(encoding="utf-8"),
+        "c_caller.c": (ROOT / "examples" / "c_abi" / "c_caller.c").read_text(encoding="utf-8"),
+    }
+    export_dirs, export_records = emit_three(name, export_files, "main.x", "kernels.h")
+    export_equal = artifacts_equal(export_records)
+    export_sides: dict[str, object] = {}
+    for side in ("s2", "s3"):
+        directory = export_dirs[side]
+        build_dir = work / "abi-build" / name / side
+        build = build_shared_library(work, directory / "out.ll", build_dir, "kernels.dll",
+                                     "kernels.lib", clang, manifest, toolchain, runtime_hash)
+        caller_exe = build_dir / "c_caller.exe"
+        compiled = run_command(
+            [str(clang), "-O2", "-I", str(directory), str(directory / "c_caller.c"),
+             str(build_dir / "kernels.lib"), "-o", str(caller_exe)],
+            build_dir,
+        )
+        require_success(f"ABI caller compilation ({name}, {side})", compiled)
+        run_dir = work / "abi-run" / name / side / "ok"
+        run_dir.mkdir(parents=True, exist_ok=False)
+        completed = run_command([caller_exe], run_dir)
+        actual = {"returncode": completed.returncode, "stdout": completed.stdout,
+                  "stderr": completed.stderr}
+        expected = {"returncode": 0, "stdout": "ping\nc calls passed\n", "stderr": ""}
+        error_dir = work / "abi-run" / name / side / "error"
+        error_dir.mkdir(parents=True, exist_ok=False)
+        failed = run_command([caller_exe, "error"], error_dir)
+        error_actual = {"returncode": failed.returncode, "stdout": failed.stdout,
+                        "stderr": failed.stderr}
+        error_ok = (
+            failed.returncode == 1
+            and failed.stdout == "before\n"
+            and re.fullmatch(
+                r"main\.x:\d+:\d+: error\[X-CONTRACT-REQUIRES\]: "
+                r"precondition failed in x_nonnegative\n",
+                failed.stderr,
+            ) is not None
+        )
+        export_sides[side] = {
+            "build": build,
+            "caller": relative_record(caller_exe, work),
+            "run": actual,
+            "expected": expected,
+            "run_matches": actual == expected,
+            "error": error_actual,
+            "error_matches": error_ok,
+        }
+    export_passed = (
+        export_equal
+        and all(side["run_matches"] and side["error_matches"] for side in export_sides.values())  # type: ignore[index]
+    )
+    results[name] = {
+        "files": sorted(export_files),
+        "entry": "main.x",
+        "seed": export_records["seed"],
+        "s2": export_records["s2"],
+        "s3": export_records["s3"],
+        "artifacts_equal": export_equal,
+        "sides": export_sides,
+        "passed": export_passed,
+    }
+
+    # Positive extern ABI: S2 and S3 link the prebuilt C helper object directly.
+    name = "extern-helper"
+    extern_files = {
+        "main.x": (ROOT / "examples" / "c_abi" / "uses_helper.x").read_text(encoding="utf-8"),
+    }
+    extern_dirs, extern_records = emit_three(name, extern_files, "main.x", "uses.h")
+    extern_equal = artifacts_equal(extern_records)
+    helper_dir = work / "abi-build" / name / "helper"
+    helper_dir.mkdir(parents=True, exist_ok=False)
+    helper_source = helper_dir / "c_helper.c"
+    shutil.copyfile(ROOT / "examples" / "c_abi" / "c_helper.c", helper_source)
+    helper_object = helper_dir / "c_helper.obj"
+    compiled_helper = run_command([str(clang), "-O2", "-c", str(helper_source),
+                                   "-o", str(helper_object)], helper_dir)
+    require_success("ABI helper compilation", compiled_helper)
+    extern_sides: dict[str, object] = {}
+    for side in ("s2", "s3"):
+        build_dir = work / "abi-build" / name / side
+        build = build_executable(work, extern_dirs[side] / "out.ll", build_dir,
+                                 "uses_helper.exe", clang, manifest, toolchain, runtime_hash,
+                                 [helper_object])
+        run_dir = work / "abi-run" / name / side
+        run_dir.mkdir(parents=True, exist_ok=False)
+        completed = run_command([build_dir / "uses_helper.exe"], run_dir)
+        actual = {"returncode": completed.returncode, "stdout": completed.stdout,
+                  "stderr": completed.stderr}
+        expected = {"returncode": 0, "stdout": "42\n42\n123\n", "stderr": ""}
+        extern_sides[side] = {
+            "build": build,
+            "run": actual,
+            "expected": expected,
+            "matches": actual == expected,
+        }
+    extern_passed = extern_equal and all(side["matches"] for side in extern_sides.values())  # type: ignore[index]
+    results[name] = {
+        "files": sorted(extern_files),
+        "entry": "main.x",
+        "seed": extern_records["seed"],
+        "s2": extern_records["s2"],
+        "s3": extern_records["s3"],
+        "artifacts_equal": extern_equal,
+        "helper": {
+            "source": relative_record(helper_source, work),
+            "object": relative_record(helper_object, work),
+        },
+        "sides": extern_sides,
+        "passed": extern_passed,
+    }
+
+    # Negative ABI: invalid export type must report the same diagnostic and write nothing.
+    name = "invalid-cabi"
+    invalid_files = {
+        "main.x": 'export fn f(x: str) i64 { return 0 }\nfn main() i64 { return 0 }\n',
+    }
+    invalid_records = {}
+    invalid_absent = True
+    for side, executable in (("s2", s2_exe), ("s3", s3_exe)):
+        directory = work / "abi" / side / name
+        write_case_files(directory, invalid_files)
+        emit_result = emit_native(executable, directory, "main.x", "out.ll", "out.core", "bad.h")
+        invalid_records[side] = {
+            "returncode": emit_result["returncode"],
+            "stdout": emit_result["stdout"],
+            "stderr": emit_result["stderr"],
+            "elapsed_seconds": emit_result["elapsed_seconds"],
+        }
+        invalid_absent = invalid_absent and not any(
+            (directory / name).exists() for name in ("out.ll", "out.core", "bad.h")
+        )
+    seed_dir = work / "abi" / "seed" / name
+    write_case_files(seed_dir, invalid_files)
+    seed_result = run_seed_emit(seed_dir, ROOT / "compiler" / "emit.x", "main.x",
+                                "out.ll", "out.core", "bad.h")
+    invalid_records["seed"] = {
+        "returncode": seed_result["returncode"],
+        "stdout": seed_result["stdout"],
+        "stderr": seed_result["stderr"],
+        "elapsed_seconds": seed_result["elapsed_seconds"],
+    }
+    invalid_absent = invalid_absent and not any(
+        (seed_dir / name).exists() for name in ("out.ll", "out.core", "bad.h")
+    )
+    invalid_stdout = {side: invalid_records[side]["stdout"] for side in ("seed", "s2", "s3")}
+    invalid_stderr = {side: invalid_records[side]["stderr"] for side in ("seed", "s2", "s3")}
+    diagnostics_equal = len(set(invalid_stdout.values())) == 1 and len(set(invalid_stderr.values())) == 1
+    marker_ok = all(
+        invalid_records[side]["returncode"] == 2
+        and "error[X-TYPE-CABI]" in invalid_records[side]["stdout"]
+        and invalid_records[side]["stderr"] == ""
+        for side in ("seed", "s2", "s3")
+    )
+    results[name] = {
+        "files": sorted(invalid_files),
+        "expected_code": "X-TYPE-CABI",
+        "seed": invalid_records["seed"],
+        "s2": invalid_records["s2"],
+        "s3": invalid_records["s3"],
+        "diagnostics_equal": diagnostics_equal,
+        "outputs_absent": invalid_absent,
+        "passed": diagnostics_equal and marker_ok and invalid_absent,
+    }
     return results
 
 
@@ -578,8 +838,10 @@ def run_selfhost(work: Path) -> dict[str, object]:
 
     positive = run_positive_cases(work, s2_exe, s3_exe, clang, manifest, toolchain, runtime_hash)
     negative = run_negative_cases(work, s2_exe, s3_exe)
+    abi = run_abi_cases(work, s2_exe, s3_exe, clang, manifest, toolchain, runtime_hash)
     positive_passed = all(case["passed"] for case in positive.values())
     negative_passed = all(case["passed"] for case in negative.values())
+    abi_passed = all(case["passed"] for case in abi.values())
 
     checks = {
         "stages_built": True,
@@ -589,6 +851,7 @@ def run_selfhost(work: Path) -> dict[str, object]:
         "native_interpreter": interpreter_passed,
         "positive_cases": positive_passed,
         "negative_cases": negative_passed,
+        "abi_cases": abi_passed,
     }
     checks["all"] = all(checks.values())
     elapsed = time.perf_counter() - started_clock
@@ -640,7 +903,7 @@ def run_selfhost(work: Path) -> dict[str, object]:
             "core_equal": core_equal,
             "compiler_exe_sha256": exe_hashes,
             "compiler_exes_equal": exes_equal,
-            "abi_tests": "pending C ABI export/import",
+            "abi_tests": "passed under S2 and S3" if abi_passed else "failed",
         },
         "interpreter": {
             "built_by": "s1-build/compiler.exe",
@@ -652,6 +915,7 @@ def run_selfhost(work: Path) -> dict[str, object]:
             "passed": interpreter_passed,
         },
         "cases": {"positive": positive, "negative": negative},
+        "abi": abi,
         "checks": checks,
         "passed": checks["all"],
     }
@@ -676,6 +940,9 @@ def print_summary(report: dict[str, object], report_path: Path | None) -> None:
     negative = report["cases"]["negative"]
     print(f"cases: {sum(1 for case in positive.values() if case['passed'])}/{len(positive)} positive, "
           f"{sum(1 for case in negative.values() if case['passed'])}/{len(negative)} negative")
+    abi = report["abi"]
+    print(f"abi cases: {sum(1 for case in abi.values() if case['passed'])}/{len(abi)} "
+          f"({', '.join(sorted(abi))})")
     if report_path is not None:
         print(f"report: {report_path}")
 
