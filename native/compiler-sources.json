@@ -1,0 +1,35 @@
+{
+  "schema": 1,
+  "entry": "compiler/emit.x",
+  "sources": [
+    "compiler/core.x",
+    "compiler/lexer.x",
+    "compiler/syntax.x",
+    "compiler/parser.x",
+    "compiler/loader.x",
+    "compiler/checker.x",
+    "compiler/lowering.x",
+    "compiler/verify.x",
+    "compiler/interpreter.x",
+    "compiler/llvm.x",
+    "compiler/emit.x",
+    "compiler/run.x"
+  ],
+  "seed_sources": [
+    "bootstrap/s0/__init__.py",
+    "bootstrap/s0/__main__.py",
+    "bootstrap/s0/ast.py",
+    "bootstrap/s0/checker.py",
+    "bootstrap/s0/diagnostics.py",
+    "bootstrap/s0/lexer.py",
+    "bootstrap/s0/loader.py",
+    "bootstrap/s0/parser.py",
+    "bootstrap/s0/runtime.py"
+  ],
+  "runtime": "runtime/xrt.c",
+  "toolchain": "native/toolchain.json",
+  "target_triple": "x86_64-pc-windows-msvc19.51.36257",
+  "optimization": "-O2",
+  "link_flags": ["/Brepro"],
+  "note": "The compiler sources are copied into fresh directories for S1, S2, S3 and the self-host checks. seed_sources are read only for the cold Python S0 emission of S1; native stages need no Python files."
+}

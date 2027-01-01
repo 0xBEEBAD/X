@@ -313,22 +313,33 @@ fn render_function(func: CoreFunction) str {
     return out + " " + render_origin(func.origin) + ")"
 }
 
+fn concat_core_parts(parts: [str], lo: i64, hi: i64) str {
+    if lo >= hi {
+        return ""
+    }
+    if hi - lo == 1 {
+        return parts[lo]
+    }
+    let mid = lo + (hi - lo) / 2
+    return concat_core_parts(parts, lo, mid) + concat_core_parts(parts, mid, hi)
+}
+
 pub fn render_core(program: CoreProgram) str {
-    var out = "(core " + int_to_str(program.schema)
+    let parts: [str] = []
     var i = 0
     while i < len(program.records) {
-        out = out + " " + render_record(program.records[i])
+        push(parts, " " + render_record(program.records[i]))
         i = i + 1
     }
     i = 0
     while i < len(program.enums) {
-        out = out + " " + render_enum(program.enums[i])
+        push(parts, " " + render_enum(program.enums[i]))
         i = i + 1
     }
     i = 0
     while i < len(program.functions) {
-        out = out + " " + render_function(program.functions[i])
+        push(parts, " " + render_function(program.functions[i]))
         i = i + 1
     }
-    return out + ")"
+    return "(core " + int_to_str(program.schema) + concat_core_parts(parts, 0, len(parts)) + ")"
 }

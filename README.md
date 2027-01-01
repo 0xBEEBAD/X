@@ -2,7 +2,7 @@
 
 X is a language design in progress. The [plan](PLAN.md) covers a readable systems language, a shared intermediate representation, self-hosting, C interop, and an in-X Python runtime. The [architecture](docs/ARCHITECTURE.md) has the technical contracts.
 
-The full compiler is still unwritten. The first bootstrap slice now runs and reaches a native executable:
+The full compiler is still unwritten. The first bootstrap slice now runs, reaches a native executable and rebuilds its compiler through three native stages:
 
 - `bootstrap/s0/` is the Python-hosted S0 interpreter for the initial X0 subset.
 - `compiler/lexer.x` is an X0 tokenizer module with a small command-line driver. It returns tokens with decoded text, UTF-8 byte ranges and source positions.
@@ -15,9 +15,10 @@ The full compiler is still unwritten. The first bootstrap slice now runs and rea
 - `compiler/verify.x` verifies Core declarations, slots, types, operations and control flow before execution.
 - `compiler/interpreter.x` is the Core interpreter, written in X0 and running under S0.
 - `compiler/run.x` runs the full pipeline from source files through loading, checking, lowering, verification and interpretation.
-- `compiler/llvm.x` emits deterministic textual LLVM IR for verified Core, and `compiler/emit.x` writes that IR from a source file.
+- `compiler/llvm.x` emits deterministic textual LLVM IR for verified Core, and `compiler/emit.x` writes that IR and an optional canonical Core dump from a source file.
 - `runtime/xrt.c` is the small C primitive layer for native executables (strings, arrays, records, enums, printing, files, arguments and faults); `native/toolchain.json` pins the tested LLVM, MSVC and Windows SDK.
 - `tools/build_native.py` compiles emitted IR with LLVM and links it with the runtime into a Windows x86-64 executable.
+- `native/compiler-sources.json` lists the ordered compiler and seed sources; `tools/selfhost.py` runs the cold S1 build, the S1 to S2 to S3 chain, the H1 comparisons and S1's native production interpreter build.
 
 ## Run it
 
@@ -36,10 +37,11 @@ python -B -m bootstrap.s0 compiler/checker.x examples/modules/main.x
 python -B -m bootstrap.s0 compiler/run.x examples/hello.x
 python -B -m bootstrap.s0 compiler/run.x examples/expr.x
 python -B -m bootstrap.s0 compiler/run.x examples/modules/main.x
-python -B -m bootstrap.s0 compiler/emit.x examples/hello.x hello.ll
+python -B -m bootstrap.s0 compiler/emit.x examples/hello.x hello.ll hello.core
 python -B tools/build_native.py examples/hello.x hello.exe
 hello.exe
 python -B tools/build_native.py benchmarks/loop.x loop.exe --emit-llvm loop.ll --emit-asm loop.s
+python -B tools/selfhost.py --work selfhost-out
 python -B -m unittest discover -s tests -v
 ```
 
@@ -110,9 +112,11 @@ The compiler now also has an independent Core IR. `compiler/core.x` fixes the sc
 
 The native backend lowers verified Core to deterministic textual LLVM IR. `compiler/llvm.x` maps slots, blocks, branches, checked integer operations, calls and every Core operation to LLVM; `compiler/emit.x` loads, checks, lowers, verifies and writes the IR. `tools/build_native.py` uses LLVM's `clang` to validate and compile the IR to a COFF object, compiles `runtime/xrt.c`, and links the result with `lld-link` into a Windows x86-64 executable. The native executable runs without S0 or a Python runtime: `i64` and `bool` operations are native LLVM values, checked arithmetic branches to fault edges, and the C primitive layer supplies UTF-8 strings, mutable arrays, records, enums, structural equality, formatting, file I/O, arguments and fault reporting. Tests compare both `-O0` and `-O2` executables against the Python S0 reference and the Core interpreter on the examples, evaluation order, short-circuiting, checked overflow, out-of-bounds access, aggregates, Unicode files and arguments, runtime faults with source origins, and compile errors. Native diagnostics go to stderr in the Python S0 CLI format; the process status is the program result truncated to Windows' 32-bit status. The toolchain is pinned in [native/toolchain.json](native/toolchain.json) and described in [Native backend](docs/NATIVE_BACKEND.md).
 
+The compiler now bootstraps itself natively. On a fresh copy of the compiler sources, the Python S0 seed emits IR and a Core dump for S1; S1 builds S2 from another fresh copy, and S2 builds S3 from a third. `tools/selfhost.py` runs this ladder, has S1 compile the production Core interpreter `compiler/run.x` into a native executable, and checks H1: S0, S1 and S2 emissions, an S2 rerun in clean directory A and an S3 rerun in clean directory B must produce byte-identical IR and Core dumps, and the three compilers linked with `/Brepro` must be byte-identical. The same tool runs three positive examples and six compile-error cases under both S2 and S3, and compares the native interpreter with the seed on six cases including arguments, a parse error and an arithmetic fault. [native/compiler-sources.json](native/compiler-sources.json) records the 12 compiler sources, 9 seed files, runtime and toolchain, and all source hashes are recorded in the report. See [Self-hosting](docs/NATIVE_BACKEND.md#self-hosting) for the measured ladder and evidence.
+
 The S0 built-ins cover printing, string access and UTF-8 length, integer conversion, file existence checks, file reads and writes, and command-line arguments. X identifiers are ASCII for now.
 
-These are still missing: slices, floating point, generics and ownership. Lexing, parsing, module loading, checking, lowering, Core verification, core interpretation and LLVM IR emission are written in X0, but the compiler stages still run under the Python-hosted S0 seed; the emitted native executables run independently. There is no native self-hosted compiler stage yet, no C ABI export or import, no proof checker and no Python runtime. The native backend targets Windows x86-64 only, keeps aggregate values in heap boxes without reclaiming them, and does not yet match the interpreter's recursion-depth fault or Unicode command-line arguments. S0 is the compiler's bootstrap interpreter, not the Python runtime designed in the plan.
+These are still missing: slices, floating point, generics and ownership. Lexing, parsing, module loading, checking, lowering, Core verification, core interpretation, LLVM IR emission and the compiler source used for self-hosting are written in X0. Cold start still requires the Python S0 seed, and the build and self-host drivers are Python scripts calling LLVM, so there is no H2 daily native toolchain yet. There is no C ABI export or import yet, so H1 has no ABI cases; there is no proof checker and no Python runtime. The native backend targets Windows x86-64 only, keeps aggregate values in heap boxes without reclaiming them, and does not yet match the interpreter's recursion-depth fault or verify non-ASCII command-line arguments. S0 is the compiler's bootstrap interpreter, not the Python runtime designed in the plan.
 
 Contracts currently fail at run time with a diagnostic. They are not proofs, and the compiler does not yet report an obligation as proved.
 
@@ -122,6 +126,7 @@ Contracts currently fail at run time with a diagnostic. They are not proofs, and
 - [Architecture](docs/ARCHITECTURE.md)
 - [Native backend](docs/NATIVE_BACKEND.md)
 - [Native toolchain manifest](native/toolchain.json)
+- [Compiler source manifest](native/compiler-sources.json)
 - [First milestone checklist](docs/FIRST-MILESTONE.md)
 - [Compilation and native Python diagram](docs/architecture.png)
 - [Bootstrap diagram](docs/bootstrap.png)

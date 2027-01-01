@@ -1,6 +1,6 @@
 # Native backend
 
-The native backend turns verified Core into a Windows x86-64 executable without a Python runtime or the S0 seed at execution time. `compiler/llvm.x` is written in X0 and emits deterministic textual LLVM IR. `compiler/emit.x` runs the frontend, checker, lowering and verifier, then writes that IR. `tools/build_native.py` compiles the IR and the runtime primitive layer with LLVM and links the executable. Generated C is not part of the backend path; the only C input is the small primitive layer in `runtime/xrt.c`.
+The native backend turns verified Core into a Windows x86-64 executable without a Python runtime or the S0 seed at execution time. `compiler/llvm.x` is written in X0 and emits deterministic textual LLVM IR. `compiler/emit.x` runs the frontend, checker, lowering and verifier, then writes that IR and optionally a canonical Core dump. `tools/build_native.py` compiles the IR and the runtime primitive layer with LLVM and links the executable. Generated C is not part of the backend path; the only C input is the small primitive layer in `runtime/xrt.c`.
 
 ## Pinned toolchain
 
@@ -23,7 +23,7 @@ python -B tools/build_native.py examples/hello.x hello.exe
 ./hello.exe
 ```
 
-`emit.x FILE OUT.ll` prints a diagnostic to stdout and exits 2 when loading, checking or verification fails; otherwise it writes the IR and exits 0. `tools/build_native.py` accepts `--opt 0` or `--opt 2`, `--emit-llvm PATH` and `--emit-asm PATH`, and sets `X_CLANG` if clang is not on `PATH`.
+`emit.x FILE OUT.ll [OUT.core]` prints a diagnostic to stdout and exits 2 when loading, checking or verification fails; otherwise it writes the IR and exits 0. The optional third argument writes the verified Core S-expression, and `tools/build_native.py` accepts `--emit-core PATH` as well. `tools/build_native.py` accepts `--opt 0` or `--opt 2`, `--emit-llvm PATH`, `--emit-core PATH` and `--emit-asm PATH`, and honors `X_CLANG` if clang is not on `PATH`.
 
 The main entry wrapper passes the process arguments to the native runtime (`argc()` and `arg(i)` expose user arguments after the executable name) and truncates an `i64` main result to Windows' 32-bit process status. A `void` main returns status 0. Runtime diagnostics print to stderr in the Python S0 CLI format `source:line:column: error[CODE]: message` and exit 1; program output goes to stdout. A missing `read_file` uses the same fixed `file not found` message as the Core interpreter rather than the host OS error text.
 
@@ -39,6 +39,22 @@ Core slots become LLVM `alloca` cells with native representations: `i64`, `i1`, 
 
 `runtime/xrt.c` is the only C source in the link. It implements the boxed value model, UTF-8 scalar scanning, string operations, mutable arrays with `push`, record/enum construction and lookup, deep equality, formatting, `file_exists`/`read_file`/`write_file`, user arguments, and the fault printer. It allocates with `malloc`/`realloc` and does not reclaim values before process exit.
 
+## Self-hosting
+
+[compiler-sources.json](../native/compiler-sources.json) is the ordered manifest for the cold build and the native ladder: schema 1, entry `compiler/emit.x`, the 12 `compiler/*.x` files, the 9 Python seed files, `runtime/xrt.c`, `native/toolchain.json`, the target triple, optimization `-O2` and link flag `/Brepro`. Every stage gets a fresh copy of the 12 compiler sources and the runtime; native source copies contain no `bootstrap/` directory. Native stages never read the seed files; only the cold S0 emission and the S0 `run.x` reference runs in the behavior checks use them.
+
+`tools/selfhost.py [--work DIR] [--clean]` runs the ladder and writes `report.json` with source hashes, timings, artifact hashes and every check. Without `--work` it uses a temporary directory; `--work` keeps the sources, builds and report for inspection, and `--clean` replaces a non-empty work directory. The run has five independent emissions of `compiler/emit.x` across five fresh source directories:
+
+1. **Cold S1.** The Python-hosted S0 seed runs the X0 emitter on `compiler/emit.x` in `s1-src`, writing `s1.ll` and `s1.core`. `clang` 22.1.8 compiles the runtime and IR with `-O2`, and links `s1-build/compiler.exe` with `-Wl,/Brepro`.
+2. **S2.** S1 compiles `compiler/emit.x` in fresh `s2-src`, writing `s2.ll` and `s2.core`; the same steps build `s2-build/compiler.exe`. In parallel and from a separate fresh copy `xrun-src`, S1 compiles the production interpreter `compiler/run.x`, which is linked into `xrun-build/xrun.exe`.
+3. **S3.** S2 compiles `compiler/emit.x` in fresh `s3-src`; that IR and Core dump are the input to `s3-build/compiler.exe`.
+4. **H1 comparison.** S2 runs again in clean directory A (`h1-s2-src`), and S3 runs in clean directory B (`h1-s3-src`). The IR and Core dumps from the S0 cold run, S1, the S2 build input, the S2 rerun and the S3 rerun are compared byte for byte. The three linked compiler executables are compared too.
+5. **Behavior.** S2 and S3 compile the `hello`, `expr` and modules examples from fresh copies; each executable must produce the expected output, and S2 and S3 IR/Core dumps must match each other and the seed emitter. Six compile-error cases are run under S0, S2 and S3: diagnostics must match, exit status must be 2, and no IR or Core file may be written. `xrun.exe` is compared with `python -m bootstrap.s0 compiler/run.x` on the three examples, program arguments, a parse error and an arithmetic overflow.
+
+On the pinned machine the complete tool run took 196.8 s (cold S1 emission 66.02 s and build 1.70 s; S2 emission 37.66 s and build 1.66 s; S3 emission 38.13 s and build 1.77 s; clean S2 rerun 38.13 s; clean S3 rerun 36.50 s). The compiler IR is 2,469,486 bytes with SHA-256 `fd27fe270d6661cf0d4e29148d4fad6af5615ae276a3d604f8b67e748050829f`; the Core dump is 926,077 bytes with SHA-256 `efd8e481e20b5d7a98dbc4f7f8840bbf2b12585c238ad0326eb677df195ddef9`. All five IR dumps are byte-identical, all five Core dumps are byte-identical, and the three compiler executables (492,032 bytes each) have the same SHA-256 `963bff0f01543065b173aff2d389f4b2c87ab5873f9738481d793e2d45f6e3fd`. The native production interpreter IR is 2,290,135 bytes (`c4c6a77157724eed56bb524c6b708aa149b98b53ae93f80d43a67738fad783a1`), its executable is 465,408 bytes (`e3dbfe70a5bce1327db01e81707ae4410c421bf8c31fed158543232d2ecf91eb`), and its six cases match the seed run. Positive cases pass 3/3 and negative cases pass 6/6. These timings and hashes are host observations recorded in the report, not constants enforced by the test.
+
+COFF objects embed build timestamps, so compiled object bytes vary between runs. Linking with `/Brepro` removes that variation and makes the linked compiler binaries reproducible across S1, S2 and S3 and across fresh directories. IR and Core bytes embed origin source paths; every emission compiles the same relative `compiler/emit.x` under the same source layout, so the comparisons are meaningful. H1 is compiler self-hosting: the seed, LLVM, MSVC linker and Windows SDK remain trusted build inputs. ABI tests are still pending because C ABI export and import are not implemented, and the native daily toolchain (H2) is a later milestone.
+
 ## Verification
 
 [test_native.py](../tests/test_native.py) builds both `-O0` and `-O2` executables and compares their stdout, stderr and status against the Python S0 reference and the X Core interpreter on:
@@ -49,17 +65,21 @@ Core slots become LLVM `alloca` cells with native representations: `i64`, `i1`, 
 - UTF-8 string built-ins, Unicode file contents, file existence, user arguments and `argc`/`arg`;
 - checked overflow, division/modulo by zero, contract failure and evaluation order, out-of-bounds reads and index assignment, empty arrays, built-in range faults, imported faults and contracts, missing files and argument bounds;
 - compile errors from parse, type checking, imported types, missing imports, value-name collisions and index assignment types;
-- deterministic IR, the pinned target triple, the build tool, generated assembly and a native loop benchmark.
+- deterministic IR and Core dumps, the pinned target triple, the build tool, generated assembly and a native loop benchmark.
+
+[test_selfhost.py](../tests/test_selfhost.py) invokes `tools/selfhost.py` once and checks the report, source manifest coverage and hashes, the S1/S2/S3 chain, reproducible compiler binaries, all five H1 emissions, the native production interpreter, and the positive and negative cases under S2 and S3. The self-host test takes about 200 s on the pinned machine; the full suite is 70 tests.
 
 The benchmark in [benchmarks/loop.x](../benchmarks/loop.x) sums 0 through 99,999,999 and prints `4999999950000000`. On the pinned machine, five process runs including process startup measured a minimum of 32.69 ms and median of 33.83 ms at `-O2`, compared with 174.31 ms minimum and 179.98 ms median at `-O0`. These are host observations, not guarantees; `--emit-asm` saves the generated assembly for inspection.
 
 ## Current limits
 
 - Only Windows x86-64 with the Microsoft ABI is supported.
-- The compiler pipeline, including LLVM emission, still runs under the Python S0 seed; there is no native self-hosted compiler stage (S1/S2/S3) yet.
+- Cold start still requires the Python S0 seed. S1, S2, S3 and H1 exist and are tested, but H1 does not prove compiler correctness or remove trust in the seed, LLVM, linker or SDK.
+- The compiler emits textual LLVM IR and relies on `clang` for object code. `tools/build_native.py` and `tools/selfhost.py` are Python drivers, so there is no H2 daily native toolchain yet.
 - The runtime uses boxed heap values for strings, arrays, records and enums, never frees them, and does not expose C ABI layouts or exports yet.
+- C ABI export and import are not implemented, so H1 has no ABI cases yet.
 - Native recursion is not depth-limited like the Core interpreter, so deep-recursion `X-RUNTIME-DEPTH` behavior differs.
 - Native `argv` comes from the MSVC C runtime's ANSI entry point; non-ASCII command-line arguments are not verified.
 - Runtime file paths are converted from X strings to C strings for `fopen`/`_stat64`; tests use ASCII paths and UTF-8 file contents.
-- Diagnostic origin source paths are embedded in the IR, so IR bytes depend on the input path. The emitted IR is deterministic for a fixed input path and target triple.
-- The first native backend does not optimize Core before LLVM; `-O0`/`-O2` are LLVM optimization levels on the same output.
+- Diagnostic origin source paths are embedded in the IR and Core dump, so their bytes depend on the input path. They are deterministic for a fixed input path and target triple.
+- The first native backend does not optimize Core before LLVM; `-O0`/`-O2` are LLVM optimization levels on the same output. Cold S1 emission takes about 66 s and native S1/S2/S3 emission about 38 s for the compiler itself; compile speed is not optimized yet.

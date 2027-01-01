@@ -450,9 +450,10 @@ class XNativeTests(unittest.TestCase):
     def tearDownClass(cls) -> None:
         cls.runtime_temp.cleanup()
 
-    def run_emit(self, source: Path, ir_path: Path) -> tuple[int, str]:
+    def run_emit(self, source: Path, ir_path: Path, core_path: Path | None = None) -> tuple[int, str]:
         output = io.StringIO()
-        code = Interpreter(self.emit_program, (str(source), str(ir_path)), ROOT, output).run()
+        args = (str(source), str(ir_path)) if core_path is None else (str(source), str(ir_path), str(core_path))
+        code = Interpreter(self.emit_program, args, ROOT, output).run()
         return code, output.getvalue()
 
     def run_x(self, target: Path, args: tuple[str, ...], cwd: Path) -> tuple[int, str]:
@@ -671,19 +672,31 @@ class XNativeTests(unittest.TestCase):
             write_files(source_dir, {"main.x": source})
             first = folder / "first.ll"
             second = folder / "second.ll"
-            self.assertEqual(self.run_emit(source_dir / "main.x", first), (0, ""))
-            self.assertEqual(self.run_emit(source_dir / "main.x", second), (0, ""))
+            first_core = folder / "first.core"
+            second_core = folder / "second.core"
+            self.assertEqual(self.run_emit(source_dir / "main.x", first, first_core), (0, ""))
+            self.assertEqual(self.run_emit(source_dir / "main.x", second, second_core), (0, ""))
             first_text = first.read_text(encoding="utf-8")
             self.assertEqual(first_text, second.read_text(encoding="utf-8"))
+            self.assertEqual(first_core.read_text(encoding="utf-8"), second_core.read_text(encoding="utf-8"))
             self.assertIn(f'target triple = "{manifest["target_triple"]}"', first_text)
             self.assertIn("@x_fn_main", first_text)
             self.assertIn("@x_set_args", first_text)
             self.assertTrue(first_text.endswith("\n"))
 
+            third = folder / "third.ll"
+            third_core = folder / "third.core"
+            self.assertEqual(self.run_emit(source_dir / "main.x", third, third_core), (0, ""))
+            self.assertEqual(first_text, third.read_text(encoding="utf-8"))
+            self.assertEqual(first_core.read_text(encoding="utf-8"), third_core.read_text(encoding="utf-8"))
+            core_text = first_core.read_text(encoding="utf-8")
+            self.assertTrue(core_text.startswith("(core 1 "))
+            self.assertTrue(core_text.endswith(")"))
+
     def test_emit_usage_without_arguments(self) -> None:
         output = io.StringIO()
         code = Interpreter(self.emit_program, (), ROOT, output).run()
-        self.assertEqual((code, output.getvalue()), (2, "usage: emit.x FILE OUT.ll\n"))
+        self.assertEqual((code, output.getvalue()), (2, "usage: emit.x FILE OUT.ll [OUT.core]\n"))
 
     def test_build_tool_round_trip_ir_assembly_and_diagnostics(self) -> None:
         with tempfile.TemporaryDirectory(prefix="x-native-tool-") as temporary:
@@ -691,9 +704,10 @@ class XNativeTests(unittest.TestCase):
             executable = folder / "hello.exe"
             ir_path = folder / "hello.ll"
             asm_path = folder / "hello.s"
+            core_path = folder / "hello.core"
             completed = subprocess.run(
                 [sys.executable, "-B", "tools/build_native.py", "examples/hello.x", str(executable),
-                 "--emit-llvm", str(ir_path), "--emit-asm", str(asm_path)],
+                 "--emit-llvm", str(ir_path), "--emit-core", str(core_path), "--emit-asm", str(asm_path)],
                 cwd=ROOT, capture_output=True, text=True, encoding="utf-8",
             )
             self.assertEqual(completed.returncode, 0, completed.stderr)
@@ -704,6 +718,10 @@ class XNativeTests(unittest.TestCase):
             self.assertEqual((run.returncode, run.stdout, run.stderr), (0, "sum = 12\n-2\n-1\n", ""))
             self.assertTrue(ir_path.is_file())
             self.assertIn("@x_fn_main", ir_path.read_text(encoding="utf-8"))
+            core_text = core_path.read_text(encoding="utf-8")
+            self.assertTrue(core_text.startswith("(core 1 "))
+            self.assertTrue(core_text.endswith(")"))
+            self.assertIn("(fn main", core_text)
             assembly = asm_path.read_text(encoding="utf-8")
             self.assertIn("main", assembly)
             self.assertGreater(len(assembly), 100)

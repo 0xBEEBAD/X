@@ -33,15 +33,20 @@ def run(command: list[str], cwd: Path = ROOT) -> subprocess.CompletedProcess[str
 
 
 def build(source: Path, output: Path, opt: str = "2", ir_copy: Path | None = None,
-          asm_copy: Path | None = None, clang: Path | None = None) -> int:
+          asm_copy: Path | None = None, clang: Path | None = None,
+          core_copy: Path | None = None) -> int:
     source = source.resolve()
     output = output.resolve()
     compiler = clang or find_clang()
     with tempfile.TemporaryDirectory(prefix="x-native-") as temporary:
         folder = Path(temporary)
         ir_path = folder / "program.ll"
-        emitted = run([sys.executable, "-X", "utf8", "-B", "-m", "bootstrap.s0",
-                       "compiler/emit.x", str(source), str(ir_path)])
+        core_path = folder / "program.core"
+        emit_command = [sys.executable, "-X", "utf8", "-B", "-m", "bootstrap.s0",
+                        "compiler/emit.x", str(source), str(ir_path)]
+        if core_copy is not None:
+            emit_command.append(str(core_path))
+        emitted = run(emit_command)
         if emitted.returncode != 0:
             sys.stderr.write(emitted.stdout)
             sys.stderr.write(emitted.stderr)
@@ -52,6 +57,9 @@ def build(source: Path, output: Path, opt: str = "2", ir_copy: Path | None = Non
         if ir_copy is not None:
             ir_copy.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ir_path, ir_copy)
+        if core_copy is not None:
+            core_copy.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(core_path, core_copy)
         runtime_object = folder / "xrt.obj"
         built_runtime = run([str(compiler), "-std=c11", f"-O{opt}", "-c",
                              str(ROOT / "runtime" / "xrt.c"), "-o", str(runtime_object)])
@@ -88,6 +96,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("output", type=Path)
     parser.add_argument("--opt", choices=["0", "2"], default="2", help="LLVM optimization level")
     parser.add_argument("--emit-llvm", type=Path, help="also save the textual LLVM IR")
+    parser.add_argument("--emit-core", type=Path, help="also save the verified Core S-expression")
     parser.add_argument("--emit-asm", type=Path, help="also save generated x86-64 assembly")
     arguments = parser.parse_args(argv)
     try:
@@ -96,7 +105,7 @@ def main(argv: list[str] | None = None) -> int:
         print(error, file=sys.stderr)
         return 2
     return build(arguments.source, arguments.output, arguments.opt, arguments.emit_llvm,
-                 arguments.emit_asm, clang)
+                 arguments.emit_asm, clang, arguments.emit_core)
 
 
 if __name__ == "__main__":
