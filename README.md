@@ -10,6 +10,11 @@ The full compiler is still unwritten. The first bootstrap slice now runs:
 - `compiler/parser.x` parses one X0 source file through the lexer module into that syntax tree. It is written in X0 and runs under S0.
 - `compiler/loader.x` loads an entry file and its sibling imports, checks exports and collisions, qualifies names by module, stamps source paths and flattens the result into one tree.
 - `compiler/checker.x` type-checks a loaded X0 program. It prints `ok` or the first diagnostic and runs under S0.
+- `compiler/core.x` defines the typed Core IR: records, enums, arrays, explicit slots, basic blocks, checked operations, source origins and a stable S-expression renderer.
+- `compiler/lowering.x` lowers a checked X0 program to Core with explicit temporaries, control-flow blocks, checked operations and origins.
+- `compiler/verify.x` verifies Core declarations, slots, types, operations and control flow before execution.
+- `compiler/interpreter.x` is the Core interpreter, written in X0 and running under S0.
+- `compiler/run.x` runs the full pipeline from source files through loading, checking, lowering, verification and interpretation.
 
 ## Run it
 
@@ -25,6 +30,9 @@ python -B -m bootstrap.s0 compiler/parser.x compiler/parser.x
 python -B -m bootstrap.s0 compiler/loader.x examples/modules/main.x
 python -B -m bootstrap.s0 compiler/checker.x examples/hello.x
 python -B -m bootstrap.s0 compiler/checker.x examples/modules/main.x
+python -B -m bootstrap.s0 compiler/run.x examples/hello.x
+python -B -m bootstrap.s0 compiler/run.x examples/expr.x
+python -B -m bootstrap.s0 compiler/run.x examples/modules/main.x
 python -B -m unittest discover -s tests -v
 ```
 
@@ -91,9 +99,11 @@ The X0 reader, parser, loader and checker live in the compiler directory. `compi
 
 The X checker handles multi-file programs through the X loader; the Python S0 loader remains its reference and still runs programs. Calling `check(program)` directly on an unresolved syntax tree still rejects imports.
 
+The compiler now also has an independent Core IR. `compiler/core.x` fixes the schema, types, operations, explicit temporaries, basic blocks and source origins. `compiler/lowering.x` turns a checked program into Core: expressions become checked instructions, control flow becomes blocks and branches, match arms become variant checks and payload reads, contracts become entry checks, and record initializers evaluate in source order while storing fields in declaration order. `compiler/verify.x` checks declarations, main, slots, operation result types, record fields, enum variants, calls, labels and block terminators before execution. `compiler/interpreter.x` executes the verified Core with checked arithmetic, bounds checks, contract failures and origin-carrying faults. `compiler/run.x` wires loading, checking, lowering, verification and execution together. It prints diagnostics through `print` and returns the program's result, 1 for a runtime fault, or 2 for a load, check or verification error. The Python S0 CLI remains the reference; it prints diagnostics to stderr with the same codes and source positions. A missing file read reports `X-IO-READ` with the same location and a fixed `file not found` message instead of the host OS error text.
+
 The S0 built-ins cover printing, string access and UTF-8 length, integer conversion, file existence checks, file reads and writes, and command-line arguments. X identifiers are ASCII for now.
 
-These are still missing: slices, floating point, generics and ownership. Lexing, parsing, module loading and checking are now written in X0, but they run under the Python-hosted S0 seed. There is no Core lowering, LLVM backend, native executable, self-hosted compiler, proof checker or Python runtime yet. S0 is the compiler's bootstrap interpreter, not the Python runtime designed in the plan.
+These are still missing: slices, floating point, generics and ownership. Lexing, parsing, module loading, checking, lowering, Core verification and core interpretation are now written in X0, but they run under the Python-hosted S0 seed. There is no LLVM backend, native executable, self-hosted compiler, proof checker or Python runtime yet. S0 is the compiler's bootstrap interpreter, not the Python runtime designed in the plan.
 
 Contracts currently fail at run time with a diagnostic. They are not proofs, and the compiler does not yet report an obligation as proved.
 
