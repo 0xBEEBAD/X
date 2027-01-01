@@ -20,7 +20,8 @@ enum {
     XV_STR = 2,
     XV_ARRAY = 3,
     XV_RECORD = 4,
-    XV_ENUM = 5
+    XV_ENUM = 5,
+    XV_I64_ARRAY = 6
 };
 
 typedef struct {
@@ -33,6 +34,12 @@ typedef struct {
     int64_t len;
     int64_t cap;
 } XArray;
+
+typedef struct {
+    int64_t* items;
+    int64_t len;
+    int64_t cap;
+} XIntArray;
 
 typedef struct {
     const char* type_name;
@@ -54,6 +61,7 @@ struct XValue {
         int64_t i;
         XString str;
         XArray array;
+        XIntArray i64_array;
         XRecord record;
         XEnum en;
     } u;
@@ -120,7 +128,9 @@ static void require_string(XValue* value, const char* where) {
 }
 
 static void require_array(XValue* value, const char* where) {
-    if (value == NULL || value->tag != XV_ARRAY) internal_fail("%s expected an array value", where);
+    if (value == NULL || (value->tag != XV_ARRAY && value->tag != XV_I64_ARRAY)) {
+        internal_fail("%s expected an array value", where);
+    }
 }
 
 static int64_t utf8_next(const unsigned char* bytes, int64_t len, int64_t pos, int64_t* cp) {
@@ -479,8 +489,28 @@ void x_write_file(XValue* path, XValue* content, int64_t line, int64_t col, cons
     free(cpath);
 }
 
+static int64_t array_length_of(const XValue* arr) {
+    if (arr->tag == XV_I64_ARRAY) return arr->u.i64_array.len;
+    return arr->u.array.len;
+}
+
+static int64_t array_item_i64(const XValue* arr, int64_t index) {
+    if (arr->tag == XV_I64_ARRAY) return arr->u.i64_array.items[index];
+    XValue* item = arr->u.array.items[index];
+    if (item == NULL || item->tag != XV_INT) internal_fail("array item is not an int");
+    return item->u.i;
+}
+
+static void array_store_i64(XValue* arr, int64_t index, int64_t value) {
+    if (arr->tag == XV_I64_ARRAY) {
+        arr->u.i64_array.items[index] = value;
+        return;
+    }
+    arr->u.array.items[index] = x_box_int(value);
+}
+
 static void check_array_index(XValue* arr, int64_t index, int64_t line, int64_t col, const char* source) {
-    if (index < 0 || index >= arr->u.array.len) {
+    if (index < 0 || index >= array_length_of(arr)) {
         x_fault("X-INDEX-BOUNDS", "array index is out of range", line, col, source);
     }
 }
@@ -501,10 +531,40 @@ XValue* x_array_new(int64_t count, XValue** items) {
     return array;
 }
 
+XValue* x_i64_array_new(int64_t count, int64_t* items) {
+    int64_t cap;
+    XValue* array;
+    if (count < 0) internal_fail("x_i64_array_new received a negative length");
+    if (count > 0 && items == NULL) internal_fail("x_i64_array_new received null items");
+    if (count <= 4) {
+        array = xmalloc(sizeof(XValue) + 4 * sizeof(int64_t));
+        array->tag = XV_I64_ARRAY;
+        array->u.i64_array.items = (int64_t*)(array + 1);
+        array->u.i64_array.cap = 4;
+    } else {
+        array = value_new(XV_I64_ARRAY);
+        cap = count;
+        array->u.i64_array.items = xmalloc((size_t)cap * sizeof(int64_t));
+        array->u.i64_array.cap = cap;
+    }
+    if (count > 0) memcpy(array->u.i64_array.items, items, (size_t)count * sizeof(int64_t));
+    array->u.i64_array.len = count;
+    return array;
+}
+
 XValue* x_array_index(XValue* arr, int64_t index, int64_t line, int64_t col, const char* source) {
     require_array(arr, "x_array_index");
     check_array_index(arr, index, line, col, source);
+    if (arr->tag == XV_I64_ARRAY) {
+        return x_box_int(arr->u.i64_array.items[index]);
+    }
     return arr->u.array.items[index];
+}
+
+int64_t x_i64_array_index(XValue* arr, int64_t index, int64_t line, int64_t col, const char* source) {
+    require_array(arr, "x_i64_array_index");
+    check_array_index(arr, index, line, col, source);
+    return array_item_i64(arr, index);
 }
 
 void x_check_index(XValue* arr, int64_t index, int64_t line, int64_t col, const char* source) {
@@ -515,12 +575,34 @@ void x_check_index(XValue* arr, int64_t index, int64_t line, int64_t col, const 
 void x_array_set(XValue* arr, int64_t index, XValue* value, int64_t line, int64_t col, const char* source) {
     require_array(arr, "x_array_set");
     check_array_index(arr, index, line, col, source);
+    if (arr->tag == XV_I64_ARRAY) {
+        if (value == NULL || value->tag != XV_INT) {
+            internal_fail("x_array_set expected an int value for [i64]");
+        }
+        arr->u.i64_array.items[index] = value->u.i;
+        return;
+    }
     arr->u.array.items[index] = value;
 }
+
+void x_i64_array_set(XValue* arr, int64_t index, int64_t value, int64_t line, int64_t col, const char* source) {
+    require_array(arr, "x_i64_array_set");
+    check_array_index(arr, index, line, col, source);
+    array_store_i64(arr, index, value);
+}
+
+void x_i64_array_push(XValue* arr, int64_t value);
 
 void x_array_push(XValue* arr, XValue* value) {
     int64_t len;
     require_array(arr, "x_array_push");
+    if (arr->tag == XV_I64_ARRAY) {
+        if (value == NULL || value->tag != XV_INT) {
+            internal_fail("x_array_push expected an int value for [i64]");
+        }
+        x_i64_array_push(arr, value->u.i);
+        return;
+    }
     len = arr->u.array.len;
     if (len >= arr->u.array.cap) {
         int64_t cap = arr->u.array.cap > 0 ? arr->u.array.cap * 2 : 4;
@@ -531,9 +613,33 @@ void x_array_push(XValue* arr, XValue* value) {
     arr->u.array.len = len + 1;
 }
 
+void x_i64_array_push(XValue* arr, int64_t value) {
+    int64_t len;
+    int64_t* grown;
+    require_array(arr, "x_i64_array_push");
+    if (arr->tag == XV_ARRAY) {
+        x_array_push(arr, x_box_int(value));
+        return;
+    }
+    len = arr->u.i64_array.len;
+    if (len >= arr->u.i64_array.cap) {
+        int64_t cap = arr->u.i64_array.cap > 0 ? arr->u.i64_array.cap * 2 : 4;
+        if (arr->u.i64_array.items == (int64_t*)(arr + 1)) {
+            grown = xmalloc((size_t)cap * sizeof(int64_t));
+            memcpy(grown, arr->u.i64_array.items, (size_t)len * sizeof(int64_t));
+        } else {
+            grown = xrealloc(arr->u.i64_array.items, (size_t)cap * sizeof(int64_t));
+        }
+        arr->u.i64_array.items = grown;
+        arr->u.i64_array.cap = cap;
+    }
+    arr->u.i64_array.items[len] = value;
+    arr->u.i64_array.len = len + 1;
+}
+
 int64_t x_array_len(XValue* arr) {
     require_array(arr, "x_array_len");
-    return arr->u.array.len;
+    return array_length_of(arr);
 }
 
 XValue* x_record_new(const char* type_name, int64_t count, const char* const* field_names, XValue** values) {
@@ -596,10 +702,29 @@ XValue* x_get_payload(XValue* value, int64_t index) {
     return value->u.en.values[index];
 }
 
+static int equal_boxed_and_i64_array(XValue* boxed, XValue* ints) {
+    if (boxed->u.array.len != ints->u.i64_array.len) return 0;
+    for (int64_t i = 0; i < boxed->u.array.len; i++) {
+        XValue* item = boxed->u.array.items[i];
+        if (item == NULL || item->tag != XV_INT || item->u.i != ints->u.i64_array.items[i]) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
 int64_t x_equal(XValue* a, XValue* b) {
     if (a == b) return 1;
     if (a == NULL || b == NULL) return 0;
-    if (a->tag != b->tag) return 0;
+    if (a->tag != b->tag) {
+        if (a->tag == XV_ARRAY && b->tag == XV_I64_ARRAY) {
+            return equal_boxed_and_i64_array(a, b);
+        }
+        if (a->tag == XV_I64_ARRAY && b->tag == XV_ARRAY) {
+            return equal_boxed_and_i64_array(b, a);
+        }
+        return 0;
+    }
     switch (a->tag) {
     case XV_INT:
     case XV_BOOL:
@@ -607,6 +732,12 @@ int64_t x_equal(XValue* a, XValue* b) {
     case XV_STR:
         return a->u.str.len == b->u.str.len
             && (a->u.str.len == 0 || memcmp(a->u.str.bytes, b->u.str.bytes, (size_t)a->u.str.len) == 0);
+    case XV_I64_ARRAY:
+        if (a->u.i64_array.len != b->u.i64_array.len) return 0;
+        for (int64_t i = 0; i < a->u.i64_array.len; i++) {
+            if (a->u.i64_array.items[i] != b->u.i64_array.items[i]) return 0;
+        }
+        return 1;
     case XV_ARRAY:
         if (a->u.array.len != b->u.array.len) return 0;
         for (int64_t i = 0; i < a->u.array.len; i++) {
@@ -645,6 +776,14 @@ static void write_value(FILE* out, XValue* value) {
         break;
     case XV_STR:
         if (value->u.str.len > 0) fwrite(value->u.str.bytes, 1, (size_t)value->u.str.len, out);
+        break;
+    case XV_I64_ARRAY:
+        fputc('[', out);
+        for (int64_t i = 0; i < value->u.i64_array.len; i++) {
+            if (i > 0) fputs(", ", out);
+            fprintf(out, "%" PRId64, value->u.i64_array.items[i]);
+        }
+        fputc(']', out);
         break;
     case XV_ARRAY:
         fputc('[', out);
@@ -739,7 +878,7 @@ int64_t x_foreign_i64(XValue* name_value, XValue* args_value, int64_t line, int6
     name_buf = xmalloc((size_t)name_len + 1);
     if (name_len > 0) memcpy(name_buf, name, (size_t)name_len);
     name_buf[(size_t)name_len] = '\0';
-    count = args_value->u.array.len;
+    count = array_length_of(args_value);
     if (count > 8) {
         x_fault("X-FOREIGN-CALL", "foreign function has too many arguments", line, col, source);
     }
@@ -758,6 +897,10 @@ int64_t x_foreign_i64(XValue* name_value, XValue* args_value, int64_t line, int6
         x_fault("X-FOREIGN-CALL", message, line, col, source);
     }
     for (i = 0; i < count; i++) {
+        if (args_value->tag == XV_I64_ARRAY) {
+            values[i] = args_value->u.i64_array.items[i];
+            continue;
+        }
         XValue* item = args_value->u.array.items[i];
         if (item == NULL || item->tag != XV_INT) {
             internal_fail("x_foreign_i64 expected integer arguments");

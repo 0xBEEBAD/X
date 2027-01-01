@@ -131,11 +131,11 @@ x_fn_main:                              # @x_fn_main
 	movq	%rax, 48(%rsp)                  # 8-byte Spill
 	xorl	%ecx, %ecx
 	xorl	%edx, %edx
-	callq	x_array_new
+	callq	x_i64_array_new
 	movq	%rax, %rbx
 	xorl	%ecx, %ecx
 	xorl	%edx, %edx
-	callq	x_array_new
+	callq	x_i64_array_new
 	movq	%rax, %r14
 	movl	$1024, %ebp                     # imm = 0x400
 	movl	$7, %r15d
@@ -151,8 +151,8 @@ x_fn_main:                              # @x_fn_main
 	andq	$-16, %rax
 	shrq	$4, %rdx
 	addq	%rax, %rdx
-	movq	%r15, %rcx
-	subq	%rdx, %rcx
+	movq	%r15, %r8
+	subq	%rdx, %r8
 	movq	%r12, %rax
 	mulq	%rdi
 	shrq	$4, %rdx
@@ -160,15 +160,12 @@ x_fn_main:                              # @x_fn_main
 	leaq	(%rdx,%rax,2), %rax
 	movq	%r12, %r13
 	subq	%rax, %r13
-	callq	x_box_int
 	movq	%rbx, %rcx
-	movq	%rax, %rdx
-	callq	x_array_push
-	movq	%r13, %rcx
-	callq	x_box_int
+	movq	%r8, %rdx
+	callq	x_i64_array_push
 	movq	%r14, %rcx
-	movq	%rax, %rdx
-	callq	x_array_push
+	movq	%r13, %rdx
+	callq	x_i64_array_push
 	addq	$13, %r15
 	addq	$29, %r12
 	decq	%rbp
@@ -206,18 +203,14 @@ x_fn_main:                              # @x_fn_main
 	movl	$29, %r9d
 	movq	%rbx, %rcx
 	movq	%r12, %rdx
-	callq	x_array_index
-	movq	%rax, %rcx
-	callq	x_unbox_int
+	callq	x_i64_array_index
 	movq	%rax, %r13
 	movq	%rsi, 32(%rsp)
 	movl	$26, %r8d
 	movl	$36, %r9d
 	movq	%r14, %rcx
 	movq	%r12, %rdx
-	callq	x_array_index
-	movq	%rax, %rcx
-	callq	x_unbox_int
+	callq	x_i64_array_index
 	imulq	%r13, %rax
 	jo	.LBB1_12
 # %bb.8:                                # %x_l29

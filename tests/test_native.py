@@ -584,6 +584,81 @@ class XNativeTests(unittest.TestCase):
         self.assertEqual(result["native"]["2"]["stdout"], result["native"]["0"]["stdout"])
         self.assertIn("dot\n", result["native"]["2"]["stdout"])
 
+    def test_i64_arrays_preserve_semantics(self) -> None:
+        source = r'''fn make_items() [i64] {
+    return [1, 2, 3, 4, 5]
+}
+fn total(items: [i64]) i64 {
+    var sum = 0
+    var i = 0
+    while i < len(items) {
+        sum = sum + items[i]
+        i = i + 1
+    }
+    return sum
+}
+record Box(items: [i64])
+enum Bag { Of([i64]) }
+fn main() i64 {
+    var xs: [i64] = []
+    var i = 0
+    while i < 6 {
+        push(xs, i * 10)
+        i = i + 1
+    }
+    let alias = xs
+    xs[1] = 99
+    print(xs)
+    print(alias == xs)
+    print(alias == [0, 99, 20, 30, 40, 50])
+    print(alias != [0, 1, 20, 30, 40, 50])
+    print(len(xs))
+    print(total(xs))
+    let empty: [i64] = []
+    push(empty, 7)
+    print(empty)
+    let grid: [[i64]] = [[1, 2], [3, 4, 5]]
+    grid[1][2] = 7
+    print(grid)
+    print(grid == [[1, 2], [3, 4, 7]])
+    let b = Box(items: xs)
+    print(b)
+    print(b.items[1])
+    print(b == Box(items: [0, 99, 20, 30, 40, 50]))
+    print(match Bag.Of(xs) { Bag.Of(items) => items[2] })
+    let made = make_items()
+    print(made)
+    print(total(made))
+    print(Bag.Of(made) == Bag.Of([1, 2, 3, 4, 5]))
+    return 0
+}
+'''
+        expected = (
+            "[0, 99, 20, 30, 40, 50]\n"
+            "true\n"
+            "true\n"
+            "true\n"
+            "6\n"
+            "239\n"
+            "[7]\n"
+            "[[1, 2], [3, 4, 7]]\n"
+            "true\n"
+            "Box { items: [0, 99, 20, 30, 40, 50] }\n"
+            "99\n"
+            "true\n"
+            "20\n"
+            "[1, 2, 3, 4, 5]\n"
+            "15\n"
+            "true\n"
+        )
+        result = self.run_case({"main.x": source})
+        self.assertEqual(result["reference"]["kind"], "ok")
+        self.assertEqual(result["reference"]["output"], expected)
+        for opt in ("0", "2"):
+            native = result["native"][opt]
+            self.assertEqual((native["returncode"], native["stdout"], native["stderr"]),
+                             (0, expected, ""), opt)
+
     def test_strings_files_and_arguments(self) -> None:
         result = self.run_case({"main.x": STRINGS_IO_ARGS}, args=("alpha", "beta"))
         self.assertEqual(result["reference"]["kind"], "ok")

@@ -117,29 +117,25 @@ x_fn_parse_5Ffactor:                    # @x_fn_parse_5Ffactor
 	.seh_stackalloc 56
 	.seh_endprologue
 	movq	%rdx, %rsi
-	movq	%rcx, %rbx
+	movq	%rcx, %r14
 	leaq	.L.c2(%rip), %r15
 	movq	%r15, 32(%rsp)
 	movl	$12, %r8d
 	movl	$17, %r9d
 	movq	%rdx, %rcx
 	xorl	%edx, %edx
-	callq	x_array_index
-	movq	%rax, %rcx
-	callq	x_unbox_int
-	movq	%rax, %r14
+	callq	x_i64_array_index
+	movq	%rax, %rbx
 	movq	%r15, 32(%rsp)
 	movl	$13, %r8d
 	movl	$17, %r9d
-	movq	%rbx, %rcx
+	movq	%r14, %rcx
 	movq	%rax, %rdx
-	callq	x_array_index
-	movq	%rax, %rcx
-	callq	x_unbox_int
-	incq	%r14
+	callq	x_i64_array_index
+	incq	%rbx
 	seto	%bpl
 	cmpq	$103, %rax
-	jne	.LBB1_5
+	jne	.LBB1_4
 # %bb.1:                                # %bb1
 	movq	%r15, 32(%rsp)
 	movl	$15, %r8d
@@ -150,16 +146,14 @@ x_fn_parse_5Ffactor:                    # @x_fn_parse_5Ffactor
 	testb	%bpl, %bpl
 	jne	.LBB1_7
 # %bb.2:                                # %x_l9
-	movq	%r14, %rcx
-	callq	x_box_int
 	movq	%r15, 40(%rsp)
 	movq	$9, 32(%rsp)
 	movl	$15, %r9d
 	movq	%rsi, %rcx
 	xorl	%edx, %edx
-	movq	%rax, %r8
-	callq	x_array_set
-	movq	%rbx, %rcx
+	movq	%rbx, %r8
+	callq	x_i64_array_set
+	movq	%r14, %rcx
 	movq	%rsi, %rdx
 	callq	x_fn_parse_5Fsum
 	movq	%rax, %rdi
@@ -174,19 +168,18 @@ x_fn_parse_5Ffactor:                    # @x_fn_parse_5Ffactor
 	movl	$18, %r9d
 	movq	%rsi, %rcx
 	xorl	%edx, %edx
-	callq	x_array_index
-	movq	%rax, %rcx
-	callq	x_unbox_int
+	callq	x_i64_array_index
 	incq	%rax
 	jo	.LBB1_9
 # %bb.3:                                # %x_l11
-	movq	%rax, %rcx
-	callq	x_box_int
 	movq	%r15, 40(%rsp)
 	movq	$9, 32(%rsp)
 	movl	$17, %r9d
-	jmp	.LBB1_4
-.LBB1_5:                                # %bb3
+	movq	%rsi, %rcx
+	xorl	%edx, %edx
+	movq	%rax, %r8
+	jmp	.LBB1_6
+.LBB1_4:                                # %bb3
 	movq	%rax, %rdi
 	movq	%r15, 32(%rsp)
 	movl	$20, %r8d
@@ -196,17 +189,15 @@ x_fn_parse_5Ffactor:                    # @x_fn_parse_5Ffactor
 	callq	x_check_index
 	testb	%bpl, %bpl
 	jne	.LBB1_8
-# %bb.6:                                # %x_l13
-	movq	%r14, %rcx
-	callq	x_box_int
+# %bb.5:                                # %x_l13
 	movq	%r15, 40(%rsp)
 	movq	$5, 32(%rsp)
 	movl	$20, %r9d
-.LBB1_4:                                # %common.ret
 	movq	%rsi, %rcx
 	xorl	%edx, %edx
-	movq	%rax, %r8
-	callq	x_array_set
+	movq	%rbx, %r8
+.LBB1_6:                                # %common.ret
+	callq	x_i64_array_set
 	movq	%rdi, %rax
 	.seh_startepilogue
 	addq	$56, %rsp
@@ -277,9 +268,7 @@ x_fn_parse_5Fterm:                      # @x_fn_parse_5Fterm
 	movl	$11, %r9d
 	movq	%rdi, %rcx
 	xorl	%edx, %edx
-	callq	x_array_index
-	movq	%rax, %rcx
-	callq	x_unbox_int
+	callq	x_i64_array_index
 	movq	%rax, %r14
 	movq	%rbx, %rcx
 	callq	x_array_len
@@ -292,17 +281,13 @@ x_fn_parse_5Fterm:                      # @x_fn_parse_5Fterm
 	movl	$43, %r9d
 	movq	%rdi, %rcx
 	xorl	%edx, %edx
-	callq	x_array_index
-	movq	%rax, %rcx
-	callq	x_unbox_int
+	callq	x_i64_array_index
 	movq	%r15, 32(%rsp)
 	movl	$26, %r8d
 	movl	$36, %r9d
 	movq	%rbx, %rcx
 	movq	%rax, %rdx
-	callq	x_array_index
-	movq	%rax, %rcx
-	callq	x_unbox_int
+	callq	x_i64_array_index
 	cmpq	$102, %rax
 	jne	.LBB2_7
 # %bb.3:                                # %bb2
@@ -318,22 +303,18 @@ x_fn_parse_5Fterm:                      # @x_fn_parse_5Fterm
 	movl	$18, %r9d
 	movq	%rdi, %rcx
 	xorl	%edx, %edx
-	callq	x_array_index
-	movq	%rax, %rcx
-	callq	x_unbox_int
+	callq	x_i64_array_index
 	incq	%rax
 	jo	.LBB2_6
 # %bb.4:                                # %x_l15
                                         #   in Loop: Header=BB2_1 Depth=1
-	movq	%rax, %rcx
-	callq	x_box_int
 	movq	%r15, 40(%rsp)
 	movq	$9, 32(%rsp)
 	movl	$27, %r9d
 	movq	%rdi, %rcx
 	xorl	%edx, %edx
 	movq	%rax, %r8
-	callq	x_array_set
+	callq	x_i64_array_set
 	movq	%rbx, %rcx
 	movq	%rdi, %rdx
 	callq	x_fn_parse_5Ffactor
@@ -402,9 +383,7 @@ x_fn_parse_5Fsum:                       # @x_fn_parse_5Fsum
 	movl	$11, %r9d
 	movq	%rdi, %rcx
 	xorl	%edx, %edx
-	callq	x_array_index
-	movq	%rax, %rcx
-	callq	x_unbox_int
+	callq	x_i64_array_index
 	movq	%rax, %r14
 	movq	%rbx, %rcx
 	callq	x_array_len
@@ -417,17 +396,13 @@ x_fn_parse_5Fsum:                       # @x_fn_parse_5Fsum
 	movl	$28, %r9d
 	movq	%rdi, %rcx
 	xorl	%edx, %edx
-	callq	x_array_index
-	movq	%rax, %rcx
-	callq	x_unbox_int
+	callq	x_i64_array_index
 	movq	%r15, 32(%rsp)
 	movl	$37, %r8d
 	movl	$21, %r9d
 	movq	%rbx, %rcx
 	movq	%rax, %rdx
-	callq	x_array_index
-	movq	%rax, %rcx
-	callq	x_unbox_int
+	callq	x_i64_array_index
 	cmpq	$100, %rax
 	je	.LBB3_5
 # %bb.3:                                # %bb2
@@ -447,22 +422,18 @@ x_fn_parse_5Fsum:                       # @x_fn_parse_5Fsum
 	movl	$22, %r9d
 	movq	%rdi, %rcx
 	xorl	%edx, %edx
-	callq	x_array_index
-	movq	%rax, %rcx
-	callq	x_unbox_int
+	callq	x_i64_array_index
 	incq	%rax
 	jo	.LBB3_12
 # %bb.9:                                # %x_l23
                                         #   in Loop: Header=BB3_1 Depth=1
-	movq	%rax, %rcx
-	callq	x_box_int
 	movq	%r15, 40(%rsp)
 	movq	$13, 32(%rsp)
 	movl	$43, %r9d
 	movq	%rdi, %rcx
 	xorl	%edx, %edx
 	movq	%rax, %r8
-	callq	x_array_set
+	callq	x_i64_array_set
 	movq	%rbx, %rcx
 	movq	%rdi, %rdx
 	callq	x_fn_parse_5Fterm
@@ -483,22 +454,18 @@ x_fn_parse_5Fsum:                       # @x_fn_parse_5Fsum
 	movl	$22, %r9d
 	movq	%rdi, %rcx
 	xorl	%edx, %edx
-	callq	x_array_index
-	movq	%rax, %rcx
-	callq	x_unbox_int
+	callq	x_i64_array_index
 	incq	%rax
 	jo	.LBB3_11
 # %bb.6:                                # %x_l19
                                         #   in Loop: Header=BB3_1 Depth=1
-	movq	%rax, %rcx
-	callq	x_box_int
 	movq	%r15, 40(%rsp)
 	movq	$13, 32(%rsp)
 	movl	$39, %r9d
 	movq	%rdi, %rcx
 	xorl	%edx, %edx
 	movq	%rax, %r8
-	callq	x_array_set
+	callq	x_i64_array_set
 	movq	%rbx, %rcx
 	movq	%rdi, %rdx
 	callq	x_fn_parse_5Fterm
@@ -579,78 +546,32 @@ x_fn_main:                              # @x_fn_main
 	movq	%rax, %rcx
 	callq	x_fn_parse_5Fi64
 	movq	%rax, %rdi
-	movl	$103, %ecx
-	callq	x_box_int
-	movq	%rax, 64(%rsp)
-	movl	$103, %ecx
-	callq	x_box_int
-	movq	%rax, 72(%rsp)
-	movl	$1, %ecx
-	callq	x_box_int
-	movq	%rax, 80(%rsp)
-	movl	$100, %ecx
-	callq	x_box_int
-	movq	%rax, 88(%rsp)
-	movl	$2, %ecx
-	callq	x_box_int
-	movq	%rax, 96(%rsp)
-	movl	$104, %ecx
-	callq	x_box_int
-	movq	%rax, 104(%rsp)
-	movl	$102, %ecx
-	callq	x_box_int
-	movq	%rax, 112(%rsp)
-	movl	$4, %ecx
-	callq	x_box_int
-	movq	%rax, 120(%rsp)
-	movl	$101, %ecx
-	callq	x_box_int
-	movq	%rax, 128(%rsp)
-	movl	$103, %ecx
-	callq	x_box_int
-	movq	%rax, 136(%rsp)
-	movl	$5, %ecx
-	callq	x_box_int
-	movq	%rax, 144(%rsp)
-	movl	$100, %ecx
-	callq	x_box_int
-	movq	%rax, 152(%rsp)
-	movl	$6, %ecx
-	callq	x_box_int
-	movq	%rax, 160(%rsp)
-	movl	$104, %ecx
-	callq	x_box_int
-	movq	%rax, 168(%rsp)
-	movl	$104, %ecx
-	callq	x_box_int
-	movq	%rax, 176(%rsp)
-	movl	$102, %ecx
-	callq	x_box_int
-	movq	%rax, 184(%rsp)
-	movl	$103, %ecx
-	callq	x_box_int
-	movq	%rax, 192(%rsp)
-	movl	$7, %ecx
-	callq	x_box_int
-	movq	%rax, 200(%rsp)
-	movl	$100, %ecx
-	callq	x_box_int
-	movq	%rax, 208(%rsp)
-	movl	$8, %ecx
-	callq	x_box_int
-	movq	%rax, 216(%rsp)
-	movl	$102, %ecx
-	callq	x_box_int
-	movq	%rax, 224(%rsp)
-	movl	$9, %ecx
-	callq	x_box_int
-	movq	%rax, 232(%rsp)
-	movl	$104, %ecx
-	callq	x_box_int
-	movq	%rax, 240(%rsp)
+	movq	$103, 64(%rsp)
+	movq	$103, 72(%rsp)
+	movq	$1, 80(%rsp)
+	movq	$100, 88(%rsp)
+	movq	$2, 96(%rsp)
+	movq	$104, 104(%rsp)
+	movq	$102, 112(%rsp)
+	movq	$4, 120(%rsp)
+	movq	$101, 128(%rsp)
+	movq	$103, 136(%rsp)
+	movq	$5, 144(%rsp)
+	movq	$100, 152(%rsp)
+	movq	$6, 160(%rsp)
+	movq	$104, 168(%rsp)
+	movq	$104, 176(%rsp)
+	movq	$102, 184(%rsp)
+	movq	$103, 192(%rsp)
+	movq	$7, 200(%rsp)
+	movq	$100, 208(%rsp)
+	movq	$8, 216(%rsp)
+	movq	$102, 224(%rsp)
+	movq	$9, 232(%rsp)
+	movq	$104, 240(%rsp)
 	leaq	64(%rsp), %rdx
 	movl	$23, %ecx
-	callq	x_array_new
+	callq	x_i64_array_new
 	movq	%rax, %rbx
 	xorl	%eax, %eax
 	testq	%rdi, %rdi
@@ -674,9 +595,7 @@ x_fn_main:                              # @x_fn_main
 	movl	$59, %r8d
 	movl	$22, %r9d
 	movq	%rbx, %rcx
-	callq	x_array_index
-	movq	%rax, %rcx
-	callq	x_unbox_int
+	callq	x_i64_array_index
 	movq	%rax, %rcx
 	imulq	%r15
 	movq	%rdx, %rax
@@ -684,16 +603,14 @@ x_fn_main:                              # @x_fn_main
 	addq	%rdx, %rax
 	leaq	(%rax,%rax,8), %rax
 	negq	%rax
-	addq	%rax, %rcx
-	incq	%rcx
-	callq	x_box_int
+	leaq	(%rcx,%rax), %r8
+	incq	%r8
 	movq	%rsi, 40(%rsp)
 	movq	$9, 32(%rsp)
 	movl	$2, %edx
 	movl	$59, %r9d
 	movq	%rbx, %rcx
-	movq	%rax, %r8
-	callq	x_array_set
+	callq	x_i64_array_set
 	movq	%rsi, 32(%rsp)
 	movl	$17, %edx
 	movl	$60, %r8d
@@ -705,9 +622,7 @@ x_fn_main:                              # @x_fn_main
 	movl	$60, %r8d
 	movl	$23, %r9d
 	movq	%rbx, %rcx
-	callq	x_array_index
-	movq	%rax, %rcx
-	callq	x_unbox_int
+	callq	x_i64_array_index
 	movq	%rax, %rcx
 	imulq	%r15
 	movq	%rdx, %rax
@@ -715,22 +630,18 @@ x_fn_main:                              # @x_fn_main
 	addq	%rdx, %rax
 	leaq	(%rax,%rax,8), %rax
 	negq	%rax
-	addq	%rax, %rcx
-	incq	%rcx
-	callq	x_box_int
+	leaq	(%rcx,%rax), %r8
+	incq	%r8
 	movq	%rsi, 40(%rsp)
 	movq	$9, 32(%rsp)
 	movl	$17, %edx
 	movl	$60, %r9d
 	movq	%rbx, %rcx
-	movq	%rax, %r8
-	callq	x_array_set
-	xorl	%ecx, %ecx
-	callq	x_box_int
-	movq	%rax, 56(%rsp)
+	callq	x_i64_array_set
+	movq	$0, 56(%rsp)
 	movl	$1, %ecx
 	movq	%r14, %rdx
-	callq	x_array_new
+	callq	x_i64_array_new
 	movq	%rbx, %rcx
 	movq	%rax, %rdx
 	callq	x_fn_parse_5Fsum

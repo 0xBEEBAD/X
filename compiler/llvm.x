@@ -231,6 +231,13 @@ fn c_type_is_bool(ty: CoreType) bool {
     }
 }
 
+fn is_i64_array(ty: CoreType) bool {
+    return match ty {
+        CoreType.ArrayType(inner) => c_type_is_int(inner),
+        _ => false
+    }
+}
+
 fn record_name_if(ty: CoreType) str {
     return match ty {
         CoreType.RecordType(name) => name,
@@ -682,12 +689,25 @@ fn emit_equality(state: EmitState, func: CoreFunction, instr: CoreInstr, left: i
     emit_store_raw(state, CoreType.BoolType, instr.dest, value)
 }
 
-fn emit_array_new(state: EmitState, func: CoreFunction, instr: CoreInstr, items: [i64]) void {
+fn emit_array_new(state: EmitState, func: CoreFunction, instr: CoreInstr,
+                  element: CoreType, items: [i64]) void {
     let count = len(items)
     let args: [str] = []
     push(args, "i64 " + int_to_str(count))
     if count == 0 {
         push(args, "ptr null")
+    } else if c_type_is_int(element) {
+        let buffer = emit_entry_alloca(state, "[" + int_to_str(count) + " x i64]")
+        var i = 0
+        while i < count {
+            let raw = emit_load(state, CoreType.IntType, items[i])
+            let cell = next_temp(state)
+            emit_line(state, "  " + cell + " = getelementptr [" + int_to_str(count) + " x i64], ptr "
+                              + buffer + ", i64 0, i64 " + int_to_str(i))
+            emit_line(state, "  store i64 " + raw + ", ptr " + cell)
+            i = i + 1
+        }
+        push(args, "ptr " + buffer)
     } else {
         let buffer = emit_entry_alloca(state, "[" + int_to_str(count) + " x ptr]")
         var i = 0
@@ -702,20 +722,31 @@ fn emit_array_new(state: EmitState, func: CoreFunction, instr: CoreInstr, items:
         push(args, "ptr " + buffer)
     }
     let value = next_temp(state)
-    emit_runtime_call(state, value, "ptr", "x_array_new", args)
+    if c_type_is_int(element) {
+        emit_runtime_call(state, value, "ptr", "x_i64_array_new", args)
+    } else {
+        emit_runtime_call(state, value, "ptr", "x_array_new", args)
+    }
     emit_store_raw(state, slot_type(func, instr.dest), instr.dest, value)
 }
 
 fn emit_array_index(state: EmitState, func: CoreFunction, instr: CoreInstr, base: i64, index: i64) void {
-    let array = emit_load(state, slot_type(func, base), base)
+    let base_type = slot_type(func, base)
+    let array = emit_load(state, base_type, base)
     let offset = emit_load(state, CoreType.IntType, index)
     let args: [str] = []
     push(args, "ptr " + array)
     push(args, "i64 " + offset)
     append_origin(state, args, instr.origin)
-    let boxed = next_temp(state)
-    emit_runtime_call(state, boxed, "ptr", "x_array_index", args)
-    emit_store_boxed(state, instr.dest, slot_type(func, instr.dest), boxed)
+    if is_i64_array(base_type) {
+        let raw = next_temp(state)
+        emit_runtime_call(state, raw, "i64", "x_i64_array_index", args)
+        emit_store_raw(state, CoreType.IntType, instr.dest, raw)
+    } else {
+        let boxed = next_temp(state)
+        emit_runtime_call(state, boxed, "ptr", "x_array_index", args)
+        emit_store_boxed(state, instr.dest, slot_type(func, instr.dest), boxed)
+    }
 }
 
 fn emit_check_index(state: EmitState, func: CoreFunction, instr: CoreInstr, base: i64, index: i64) void {
@@ -730,25 +761,40 @@ fn emit_check_index(state: EmitState, func: CoreFunction, instr: CoreInstr, base
 }
 
 fn emit_array_set(state: EmitState, func: CoreFunction, instr: CoreInstr, base: i64, index: i64, value: i64) void {
-    let array = emit_load(state, slot_type(func, base), base)
+    let base_type = slot_type(func, base)
+    let array = emit_load(state, base_type, base)
     let offset = emit_load(state, CoreType.IntType, index)
-    let boxed = emit_box_slot(state, func, value)
     let args: [str] = []
     push(args, "ptr " + array)
     push(args, "i64 " + offset)
-    push(args, "ptr " + boxed)
-    append_origin(state, args, instr.origin)
-    emit_runtime_call(state, "", "void", "x_array_set", args)
+    if is_i64_array(base_type) {
+        let raw = emit_load(state, CoreType.IntType, value)
+        push(args, "i64 " + raw)
+        append_origin(state, args, instr.origin)
+        emit_runtime_call(state, "", "void", "x_i64_array_set", args)
+    } else {
+        let boxed = emit_box_slot(state, func, value)
+        push(args, "ptr " + boxed)
+        append_origin(state, args, instr.origin)
+        emit_runtime_call(state, "", "void", "x_array_set", args)
+    }
     emit_store_void(state, instr.dest)
 }
 
 fn emit_array_push(state: EmitState, func: CoreFunction, instr: CoreInstr, base: i64, value: i64) void {
-    let array = emit_load(state, slot_type(func, base), base)
-    let boxed = emit_box_slot(state, func, value)
+    let base_type = slot_type(func, base)
+    let array = emit_load(state, base_type, base)
     let args: [str] = []
     push(args, "ptr " + array)
-    push(args, "ptr " + boxed)
-    emit_runtime_call(state, "", "void", "x_array_push", args)
+    if is_i64_array(base_type) {
+        let raw = emit_load(state, CoreType.IntType, value)
+        push(args, "i64 " + raw)
+        emit_runtime_call(state, "", "void", "x_i64_array_push", args)
+    } else {
+        let boxed = emit_box_slot(state, func, value)
+        push(args, "ptr " + boxed)
+        emit_runtime_call(state, "", "void", "x_array_push", args)
+    }
     emit_store_void(state, instr.dest)
 }
 
@@ -1069,7 +1115,7 @@ fn emit_instr(state: EmitState, func: CoreFunction, instr: CoreInstr) void {
         CoreOp.GeInt(left, right) => emit_int_compare(state, instr, left, right, "sge"),
         CoreOp.Eq(left, right) => emit_equality(state, func, instr, left, right, false),
         CoreOp.Ne(left, right) => emit_equality(state, func, instr, left, right, true),
-        CoreOp.ArrayNew(element_type, items) => emit_array_new(state, func, instr, items),
+        CoreOp.ArrayNew(element_type, items) => emit_array_new(state, func, instr, element_type, items),
         CoreOp.ArrayIndex(base, index) => emit_array_index(state, func, instr, base, index),
         CoreOp.CheckIndex(base, index) => emit_check_index(state, func, instr, base, index),
         CoreOp.ArraySet(base, index, value) => emit_array_set(state, func, instr, base, index, value),
@@ -1471,10 +1517,14 @@ fn emit_declarations(state: EmitState) void {
     emit_line(state, "declare ptr @x_read_file(ptr, i64, i64, ptr)")
     emit_line(state, "declare void @x_write_file(ptr, ptr, i64, i64, ptr)")
     emit_line(state, "declare ptr @x_array_new(i64, ptr)")
+    emit_line(state, "declare ptr @x_i64_array_new(i64, ptr)")
     emit_line(state, "declare ptr @x_array_index(ptr, i64, i64, i64, ptr)")
+    emit_line(state, "declare i64 @x_i64_array_index(ptr, i64, i64, i64, ptr)")
     emit_line(state, "declare void @x_check_index(ptr, i64, i64, i64, ptr)")
     emit_line(state, "declare void @x_array_set(ptr, i64, ptr, i64, i64, ptr)")
+    emit_line(state, "declare void @x_i64_array_set(ptr, i64, i64, i64, i64, ptr)")
     emit_line(state, "declare void @x_array_push(ptr, ptr)")
+    emit_line(state, "declare void @x_i64_array_push(ptr, i64)")
     emit_line(state, "declare i64 @x_array_len(ptr)")
     emit_line(state, "declare ptr @x_record_new(ptr, i64, ptr, ptr)")
     emit_line(state, "declare ptr @x_field_get(ptr, ptr)")

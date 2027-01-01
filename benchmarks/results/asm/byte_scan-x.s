@@ -127,7 +127,7 @@ x_fn_main:                              # @x_fn_main
 	movq	%rax, %rdi
 	xorl	%ecx, %ecx
 	xorl	%edx, %edx
-	callq	x_array_new
+	callq	x_i64_array_new
 	movq	%rax, %rbx
 	movl	$256, %r15d                     # imm = 0x100
 	movl	$11, %r14d
@@ -143,12 +143,10 @@ x_fn_main:                              # @x_fn_main
 	addq	%rdx, %rax
 	shrq	$7, %rax
 	imulq	$251, %rax, %rax
-	movq	%r14, %rcx
-	subq	%rax, %rcx
-	callq	x_box_int
+	movq	%r14, %rdx
+	subq	%rax, %rdx
 	movq	%rbx, %rcx
-	movq	%rax, %rdx
-	callq	x_array_push
+	callq	x_i64_array_push
 	addq	$37, %r14
 	decq	%r15
 	jne	.LBB1_1
@@ -188,9 +186,7 @@ x_fn_main:                              # @x_fn_main
 	movl	$21, %r9d
 	movq	%rbx, %rcx
 	movq	%r15, %rdx
-	callq	x_array_index
-	movq	%rax, %rcx
-	callq	x_unbox_int
+	callq	x_i64_array_index
 	testb	$1, %al
 	jne	.LBB1_10
 # %bb.6:                                # %bb10
