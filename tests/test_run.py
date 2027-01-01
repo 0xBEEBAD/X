@@ -195,7 +195,7 @@ fn main() i64 {
             "arrays records enums": r'''record Point(x: i64, y: i64)
 record Pair(label: str, value: Point)
 enum Shape { Dot, Line(Point, Point), Many([i64]) }
-record Ordered(first: str, second: str)
+record Ordered(first: i64, second: i64)
 fn bump(xs: [i64], value: i64) void {
     push(xs, value)
     xs[0] = xs[0] + 10
@@ -307,6 +307,7 @@ fn main() i64 {
         for name, source in cases.items():
             with self.subTest(case=name):
                 expected, actual = self.run_both({"main.x": source})
+                self.assertEqual(expected["kind"], "ok", expected)
                 self.assert_same(expected, actual)
 
     def test_pipeline_matches_reference_on_files_and_arguments(self) -> None:
@@ -323,6 +324,7 @@ fn main() i64 {
 }
 '''
         expected, actual = self.run_both({"main.x": source}, args=("alpha", "beta"))
+        self.assertEqual(expected["kind"], "ok", expected)
         self.assert_same(expected, actual)
         self.assertEqual(actual["code"], 0)
         self.assertEqual(actual["output"], "false\ntrue\nfalse\nhéllo 金额\n\n2\nalpha\nbeta\n")
@@ -339,6 +341,7 @@ fn main() i64 {
         for name, source, expected_code, expected_output in cases:
             with self.subTest(case=name):
                 expected, actual = self.run_both({"main.x": source})
+                self.assertEqual(expected["kind"], "ok", expected)
                 self.assert_same(expected, actual)
                 self.assertEqual((actual["code"], actual["output"]), (expected_code, expected_output))
 

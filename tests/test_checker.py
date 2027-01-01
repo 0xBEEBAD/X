@@ -63,6 +63,7 @@ class XCheckerTests(unittest.TestCase):
             "compiler/checker.x",
             "compiler/loader.x",
             "compiler/run.x",
+            "compiler/emit.x",
         ]:
             with self.subTest(path=relative):
                 code, output = self.run_x_checker(relative, ROOT)

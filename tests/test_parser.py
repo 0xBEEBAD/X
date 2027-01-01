@@ -42,6 +42,8 @@ class XParserTests(unittest.TestCase):
             "compiler/verify.x",
             "compiler/interpreter.x",
             "compiler/run.x",
+            "compiler/llvm.x",
+            "compiler/emit.x",
         ]
         for relative in files:
             path = ROOT / relative

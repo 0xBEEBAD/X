@@ -1,0 +1,38 @@
+{
+  "schema": 1,
+  "platform": "windows-amd64",
+  "abi": "microsoft-x64",
+  "target_triple": "x86_64-pc-windows-msvc19.51.36257",
+  "llvm": {
+    "version": "22.1.8",
+    "clang": "C:\\Program Files\\LLVM\\bin\\clang.exe",
+    "lld_link": "C:\\Program Files\\LLVM\\bin\\lld-link.exe",
+    "lld_version": "22.1.8"
+  },
+  "msvc": {
+    "toolset": "14.51.36231",
+    "compiler_version": "19.51.36257",
+    "path": "C:\\Program Files (x86)\\Microsoft Visual Studio\\18\\BuildTools\\VC\\Tools\\MSVC\\14.51.36231"
+  },
+  "windows_sdk": {
+    "version": "10.0.26100.0",
+    "path": "C:\\Program Files (x86)\\Windows Kits\\10\\Lib\\10.0.26100.0"
+  },
+  "backend": {
+    "emitter": "compiler/llvm.x",
+    "driver": "compiler/emit.x",
+    "ir_extension": ".ll",
+    "debug_flag": "-O0",
+    "optimized_flag": "-O2"
+  },
+  "runtime": {
+    "source": "runtime/xrt.c",
+    "language": "c11",
+    "compile_flags": ["-std=c11", "-c"],
+    "default_libraries": ["libcmt", "oldnames"]
+  },
+  "link": {
+    "driver": "clang",
+    "linker": "lld-link"
+  }
+}
