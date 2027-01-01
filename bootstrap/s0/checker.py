@@ -46,6 +46,7 @@ BUILTINS: dict[str, tuple[tuple[str, ...], str]] = {
     "chr": (("i64",), "str"),
     "utf8_len": (("str",), "i64"),
     "int_to_str": (("i64",), "str"),
+    "file_exists": (("str",), "bool"),
     "read_file": (("str",), "str"),
     "write_file": (("str", "str"), "void"),
     "argc": ((), "i64"),

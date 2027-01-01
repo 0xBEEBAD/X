@@ -13,15 +13,15 @@ record ParserState(tokens: [Token], position: [i64], error_code: [str], error_me
 record TypeResult(ty: str, span: SourceSpan)
 
 fn zero_span() SourceSpan {
-    return SourceSpan(start: 0, end: 0, line: 0, column: 0)
+    return SourceSpan(start: 0, end: 0, line: 0, column: 0, source: "")
 }
 
 fn join_spans(left: SourceSpan, right: SourceSpan) SourceSpan {
-    return SourceSpan(start: left.start, end: right.end, line: left.line, column: left.column)
+    return SourceSpan(start: left.start, end: right.end, line: left.line, column: left.column, source: left.source)
 }
 
 fn token_span(token: Token) SourceSpan {
-    return SourceSpan(start: token.start, end: token.end, line: token.line, column: token.column)
+    return SourceSpan(start: token.start, end: token.end, line: token.line, column: token.column, source: "")
 }
 
 fn empty_expr() ExprNode {

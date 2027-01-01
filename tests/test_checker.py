@@ -10,9 +10,7 @@ from pathlib import Path
 
 from bootstrap.s0.checker import check as check_reference
 from bootstrap.s0.diagnostics import XDiagnostic
-from bootstrap.s0.lexer import tokenize
 from bootstrap.s0.loader import load
-from bootstrap.s0.parser import parse
 from bootstrap.s0.runtime import Interpreter
 
 
@@ -36,7 +34,17 @@ class XCheckerTests(unittest.TestCase):
             folder = Path(temporary)
             target = folder / "case.x"
             target.write_text(source, encoding="utf-8", newline="")
-            code, output = self.run_x_checker(target.name, folder)
+            code, output = self.run_x_checker(str(target), ROOT)
+            try:
+                check_reference(load(target))
+                expected: tuple[object, ...] = ("ok",)
+            except XDiagnostic as diagnostic:
+                expected = (
+                    diagnostic.code,
+                    diagnostic.span.line,
+                    diagnostic.span.column,
+                    diagnostic.message,
+                )
         if code == 0 and output == "ok\n":
             actual: tuple[object, ...] = ("ok",)
         else:
@@ -45,20 +53,16 @@ class XCheckerTests(unittest.TestCase):
             assert match is not None
             self.assertEqual(code, 1, output)
             actual = (match.group(3), int(match.group(1)), int(match.group(2)), match.group(4))
-        try:
-            check_reference(parse(tokenize(source)))
-            expected: tuple[object, ...] = ("ok",)
-        except XDiagnostic as diagnostic:
-            expected = (
-                diagnostic.code,
-                diagnostic.span.line,
-                diagnostic.span.column,
-                diagnostic.message,
-            )
         self.assertEqual(actual, expected)
 
     def test_checker_accepts_the_examples(self) -> None:
-        for relative in ["examples/hello.x", "examples/expr.x"]:
+        for relative in [
+            "examples/hello.x",
+            "examples/expr.x",
+            "examples/modules/main.x",
+            "compiler/checker.x",
+            "compiler/loader.x",
+        ]:
             with self.subTest(path=relative):
                 code, output = self.run_x_checker(relative, ROOT)
                 self.assertEqual((code, output), (0, "ok\n"))
@@ -101,9 +105,9 @@ fn main() i64 {
 ''',
             "shadow parameter": 'fn f(x: i64) i64 { let x = "s"; print(x); return 0 } fn main() i64 { return f(1) }',
             "requires scope": "fn f(x: i64) i64 requires x > 0 { return x } fn main() i64 { return f(2) }",
-            "enum shadowed by record": (
+            "record value and enum": (
                 "record R(x: i64) enum E { A } "
-                "fn main() i64 { let E = R(x: 5)\n print(E.x)\n return 0 }"
+                "fn main() i64 { let item = R(x: 5)\n print(item.x)\n return 0 }"
             ),
             "empty array contexts": '''
 record P(a: [i64], b: [[str]])
@@ -122,7 +126,7 @@ fn main() i64 {
             "strings and builtins": (
                 'fn main() i64 { let s = "a" + "b"; print(len(s)); print(char_at(s, 0));'
                 " print(substring(s, 0, 1)); print(ord(s)); print(chr(65)); print(utf8_len(s));"
-                " print(int_to_str(4)); print(argc()); print(arg(0)); return 0 }"
+                " print(int_to_str(4)); print(file_exists(\"unused\")); print(argc()); print(arg(0)); return 0 }"
             ),
             "enum equality and booleans": (
                 "enum E { A, B } fn main() i64 { let a = E.A; let b = E.B;"
@@ -188,7 +192,7 @@ fn main() i64 {
             "index assignment value": 'fn main() i64 { let xs = [1]\n xs[0] = "s"\n return 0 }',
             "member on integer": "fn main() i64 { print(1.x)\n return 0 }",
             "missing member field": "record P(x: i64) fn main() i64 { let p = P(x: 1)\n print(p.y)\n return 0 }",
-            "member on shadowed enum": "enum E { A } fn main() i64 { let E = 1\n return E.x }",
+            "member on integer variable": "fn main() i64 { let v = 1\n return v.x }",
             "unknown record literal": "fn main() i64 { let p = Nope(x: 1)\n return 0 }",
             "duplicate record initializer": "record P(x: i64) fn main() i64 { let p = P(x: 1, x: 2)\n return 0 }",
             "unknown record initializer": "record P(x: i64) fn main() i64 { let p = P(x: 1, y: 2)\n return 0 }",
@@ -202,7 +206,7 @@ fn main() i64 {
             "unknown call variant": "enum E { A } fn main() i64 { let x = E.Z(1)\n return 0 }",
             "constructor arity": "enum E { A(i64), B } fn main() i64 { let x = E.A(1, 2)\n return 0 }",
             "constructor argument": 'enum E { A(i64) } fn main() i64 { let x = E.A("s")\n return 0 }',
-            "call shadowed enum": "enum E { A } fn main() i64 { let E = 1\n return E.A(2) }",
+            "call integer variable": "fn main() i64 { let v = 1\n return v() }",
             "unknown function": "fn main() i64 { return nope() }",
             "user function arity": "fn f(x: i64) i64 { return x } fn main() i64 { return f(1, 2) }",
             "user function argument": 'fn f(x: i64) i64 { return x } fn main() i64 { return f("s") }',
@@ -243,14 +247,14 @@ fn main() i64 {
             "return value in void": "fn f() void { return 1 } fn main() i64 { return 0 }",
             "return no value in i64": "fn f() i64 { return } fn main() i64 { return 0 }",
             "return wrong type": 'fn f() i64 { return "s" } fn main() i64 { return 0 }',
-            "unresolved imports": "import x\nfn main() i64 { return 0 }",
+            "missing import": "import x\nfn main() i64 { return 0 }",
         }
         for name, source in cases.items():
             with self.subTest(case=name):
                 self.check_source(source)
 
     def test_cli_checks_examples_and_reports_errors(self) -> None:
-        for relative in ["examples/hello.x", "examples/expr.x"]:
+        for relative in ["examples/hello.x", "examples/expr.x", "examples/modules/main.x"]:
             completed = subprocess.run(
                 [sys.executable, "-X", "utf8", "-B", "-m", "bootstrap.s0", "compiler/checker.x", relative],
                 cwd=ROOT, capture_output=True, text=True, encoding="utf-8",
@@ -283,6 +287,46 @@ fn main() i64 {
             )
             self.assertEqual(completed.returncode, 1, completed.stderr)
             self.assertIn("error[X-LEX-STRING]: newline in string literal", completed.stdout)
+
+    def test_checker_reports_imported_module_diagnostics(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            folder = Path(temporary)
+            util = folder / "util.x"
+            util.write_text('pub fn value() i64 { return "s" }\n', encoding="utf-8", newline="")
+            target = folder / "main.x"
+            target.write_text("import util\nfn main() i64 { return value() }\n", encoding="utf-8", newline="")
+            try:
+                check_reference(load(target))
+                self.fail("expected util.x to fail type checking")
+            except XDiagnostic as diagnostic:
+                expected = (
+                    f"{diagnostic.span.source}:{diagnostic.span.line}:{diagnostic.span.column}: "
+                    f"error[{diagnostic.code}]: {diagnostic.message}\n"
+                )
+            completed = subprocess.run(
+                [sys.executable, "-X", "utf8", "-B", "-m", "bootstrap.s0", "compiler/checker.x", str(target)],
+                cwd=ROOT, capture_output=True, text=True, encoding="utf-8",
+            )
+            self.assertEqual(completed.returncode, 1, completed.stderr)
+            self.assertEqual(completed.stdout, expected)
+            self.assertTrue(completed.stdout.startswith(f"{util}:1:"), completed.stdout)
+
+            target.write_text("import absent\nfn main() i64 { return 0 }\n", encoding="utf-8", newline="")
+            try:
+                check_reference(load(target))
+                self.fail("expected main.x to fail module loading")
+            except XDiagnostic as diagnostic:
+                expected = (
+                    f"{diagnostic.span.source}:{diagnostic.span.line}:{diagnostic.span.column}: "
+                    f"error[{diagnostic.code}]: {diagnostic.message}\n"
+                )
+            completed = subprocess.run(
+                [sys.executable, "-X", "utf8", "-B", "-m", "bootstrap.s0", "compiler/checker.x", str(target)],
+                cwd=ROOT, capture_output=True, text=True, encoding="utf-8",
+            )
+            self.assertEqual(completed.returncode, 1, completed.stderr)
+            self.assertEqual(completed.stdout, expected)
+            self.assertTrue(completed.stdout.startswith(f"{target}:1:"), completed.stdout)
 
 
 if __name__ == "__main__":

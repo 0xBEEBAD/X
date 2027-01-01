@@ -380,6 +380,11 @@ class Interpreter:
             return len(str(args[0]).encode("utf-8"))
         if name == "int_to_str":
             return str(int(args[0]))
+        if name == "file_exists":
+            try:
+                return (self.cwd / str(args[0])).is_file()
+            except OSError:
+                return False
         if name == "read_file":
             try:
                 with (self.cwd / str(args[0])).open("r", encoding="utf-8", newline="") as handle:

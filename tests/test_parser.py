@@ -36,6 +36,7 @@ class XParserTests(unittest.TestCase):
             "compiler/syntax.x",
             "compiler/parser.x",
             "compiler/checker.x",
+            "compiler/loader.x",
         ]
         for relative in files:
             path = ROOT / relative

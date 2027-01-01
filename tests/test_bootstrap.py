@@ -132,12 +132,14 @@ class InterpreterTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             folder = Path(temporary)
             code, output = run_source(
-                'fn main() i64 { write_file("out.txt", "ok\\n"); print(read_file("out.txt"));'
+                'fn main() i64 { print(file_exists("out.txt")); write_file("out.txt", "ok\\n");'
+                ' print(file_exists("out.txt")); print(file_exists("missing.txt"));'
+                ' print(read_file("out.txt"));'
                 ' print(argc()); print(arg(0)); return 0 }',
                 ("hello",), folder,
             )
             self.assertEqual(code, 0)
-            self.assertEqual(output, "ok\n\n1\nhello\n")
+            self.assertEqual(output, "false\ntrue\nfalse\nok\n\n1\nhello\n")
             with self.assertRaises(RuntimeFault) as caught:
                 run_source('fn main() i64 { let s = read_file("missing.txt"); return 0 }', cwd=folder)
             self.assertEqual(caught.exception.code, "X-IO-READ")

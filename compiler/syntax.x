@@ -1,4 +1,4 @@
-pub record SourceSpan(start: i64, end: i64, line: i64, column: i64)
+pub record SourceSpan(start: i64, end: i64, line: i64, column: i64, source: str)
 
 pub enum OptionalType {
     NoType,

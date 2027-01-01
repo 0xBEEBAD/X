@@ -1,15 +1,14 @@
-import lexer
-import parser
+import loader
 import syntax
 
-pub record CheckIssue(code: str, message: str, line: i64, column: i64)
+pub record CheckIssue(code: str, message: str, line: i64, column: i64, source: str)
 
 pub enum CheckResult {
     Checked(ProgramNode),
     Failed(CheckIssue)
 }
 
-record CheckState(program: ProgramNode, error_code: [str], error_message: [str], error_line: [i64], error_column: [i64])
+record CheckState(program: ProgramNode, error_code: [str], error_message: [str], error_line: [i64], error_column: [i64], error_source: [str])
 
 record VarBinding(name: str, ty: str, mutable: bool)
 
@@ -58,7 +57,7 @@ enum BuiltinLookup {
 }
 
 fn zero_span() SourceSpan {
-    return SourceSpan(start: 0, end: 0, line: 0, column: 0)
+    return SourceSpan(start: 0, end: 0, line: 0, column: 0, source: "")
 }
 
 fn fail(state: CheckState, code: str, message: str, span: SourceSpan) void {
@@ -67,6 +66,7 @@ fn fail(state: CheckState, code: str, message: str, span: SourceSpan) void {
         state.error_message[0] = message
         state.error_line[0] = span.line
         state.error_column[0] = span.column
+        state.error_source[0] = span.source
     }
 }
 
@@ -238,7 +238,7 @@ fn known_type(state: CheckState, ty: str) bool {
 
 fn builtin_names() [str] {
     return ["len", "char_at", "substring", "ord", "chr", "utf8_len", "int_to_str",
-            "read_file", "write_file", "argc", "arg", "print", "push"]
+            "file_exists", "read_file", "write_file", "argc", "arg", "print", "push"]
 }
 
 fn builtin_sigs() [BuiltinSig] {
@@ -249,6 +249,7 @@ fn builtin_sigs() [BuiltinSig] {
         BuiltinSig(name: "chr", params: ["i64"], result: "str"),
         BuiltinSig(name: "utf8_len", params: ["str"], result: "i64"),
         BuiltinSig(name: "int_to_str", params: ["i64"], result: "str"),
+        BuiltinSig(name: "file_exists", params: ["str"], result: "bool"),
         BuiltinSig(name: "read_file", params: ["str"], result: "str"),
         BuiltinSig(name: "write_file", params: ["str", "str"], result: "void"),
         BuiltinSig(name: "argc", params: [], result: "i64"),
@@ -1262,7 +1263,7 @@ fn check_program(state: CheckState) void {
     }
     if len(program.functions) == 0 {
         fail(state, "X-TYPE-MISSING-MAIN", "program needs a main function",
-             SourceSpan(start: 0, end: 0, line: 1, column: 1))
+             SourceSpan(start: 0, end: 0, line: 1, column: 1, source: ""))
         return
     }
     let main_lookup = lookup_function(program, "main")
@@ -1290,29 +1291,32 @@ fn check_program(state: CheckState) void {
 
 pub fn check(program: ProgramNode) CheckResult {
     let state = CheckState(program: program, error_code: [""], error_message: [""],
-                           error_line: [0], error_column: [0])
+                           error_line: [0], error_column: [0], error_source: [""])
     check_program(state)
     if state.error_code[0] != "" {
         return CheckResult.Failed(CheckIssue(code: state.error_code[0], message: state.error_message[0],
-                                             line: state.error_line[0], column: state.error_column[0]))
+                                             line: state.error_line[0], column: state.error_column[0],
+                                             source: state.error_source[0]))
     }
     return CheckResult.Checked(program)
 }
 
-fn print_lex_issue(path: str, issue: LexIssue) i64 {
-    print(path + ":" + int_to_str(issue.line) + ":" + int_to_str(issue.column)
-          + ": error[" + issue.code + "]: " + issue.message)
-    return 1
-}
-
-fn print_parse_issue(path: str, issue: ParseIssue) i64 {
-    print(path + ":" + int_to_str(issue.line) + ":" + int_to_str(issue.column)
-          + ": error[" + issue.code + "]: " + issue.message)
-    return 1
-}
-
 fn print_check_issue(path: str, issue: CheckIssue) i64 {
-    print(path + ":" + int_to_str(issue.line) + ":" + int_to_str(issue.column)
+    var source = issue.source
+    if source == "" {
+        source = path
+    }
+    print(source + ":" + int_to_str(issue.line) + ":" + int_to_str(issue.column)
+          + ": error[" + issue.code + "]: " + issue.message)
+    return 1
+}
+
+fn print_load_issue(path: str, issue: LoadIssue) i64 {
+    var source = issue.source
+    if source == "" {
+        source = path
+    }
+    print(source + ":" + int_to_str(issue.line) + ":" + int_to_str(issue.column)
           + ": error[" + issue.code + "]: " + issue.message)
     return 1
 }
@@ -1329,18 +1333,10 @@ fn run_check(path: str, program: ProgramNode) i64 {
     }
 }
 
-fn check_tokens(path: str, tokens: [Token]) i64 {
-    return match parse(tokens) {
-        ParseResult.Parsed(program) => run_check(path, program),
-        ParseResult.Failed(issue) => print_parse_issue(path, issue)
-    }
-}
-
 fn check_file(path: str) i64 {
-    let source = read_file(path)
-    return match tokenize(source) {
-        LexResult.Tokens(tokens) => check_tokens(path, tokens),
-        LexResult.Failed(issue) => print_lex_issue(path, issue)
+    return match load(path) {
+        LoadResult.Loaded(program) => run_check(path, program),
+        LoadResult.Failed(issue) => print_load_issue(path, issue)
     }
 }
 
