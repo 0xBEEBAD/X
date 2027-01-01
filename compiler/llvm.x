@@ -730,19 +730,51 @@ fn emit_array_new(state: EmitState, func: CoreFunction, instr: CoreInstr,
     emit_store_raw(state, slot_type(func, instr.dest), instr.dest, value)
 }
 
+// These offsets match XValue/XIntArray in runtime/xrt.c, which asserts them.
+fn emit_i64_array_length(state: EmitState, array: str) str {
+    let length_ptr = next_temp(state)
+    emit_line(state, "  " + length_ptr + " = getelementptr i8, ptr " + array + ", i64 16")
+    let length = next_temp(state)
+    emit_line(state, "  " + length + " = load i64, ptr " + length_ptr)
+    return length
+}
+
+fn emit_i64_array_items(state: EmitState, array: str) str {
+    let items_ptr = next_temp(state)
+    emit_line(state, "  " + items_ptr + " = getelementptr i8, ptr " + array + ", i64 8")
+    let items = next_temp(state)
+    emit_line(state, "  " + items + " = load ptr, ptr " + items_ptr)
+    return items
+}
+
+fn emit_i64_array_bounds(state: EmitState, array: str, offset: str, origin: CoreOrigin) void {
+    let length = emit_i64_array_length(state, array)
+    let below = next_temp(state)
+    emit_line(state, "  " + below + " = icmp slt i64 " + offset + ", 0")
+    let above = next_temp(state)
+    emit_line(state, "  " + above + " = icmp sge i64 " + offset + ", " + length)
+    let bad = next_temp(state)
+    emit_line(state, "  " + bad + " = or i1 " + below + ", " + above)
+    guard_fail_if_true(state, bad, origin, "X-INDEX-BOUNDS", "array index is out of range")
+}
+
 fn emit_array_index(state: EmitState, func: CoreFunction, instr: CoreInstr, base: i64, index: i64) void {
     let base_type = slot_type(func, base)
     let array = emit_load(state, base_type, base)
     let offset = emit_load(state, CoreType.IntType, index)
-    let args: [str] = []
-    push(args, "ptr " + array)
-    push(args, "i64 " + offset)
-    append_origin(state, args, instr.origin)
     if is_i64_array(base_type) {
+        emit_i64_array_bounds(state, array, offset, instr.origin)
+        let items = emit_i64_array_items(state, array)
+        let cell = next_temp(state)
+        emit_line(state, "  " + cell + " = getelementptr i64, ptr " + items + ", i64 " + offset)
         let raw = next_temp(state)
-        emit_runtime_call(state, raw, "i64", "x_i64_array_index", args)
+        emit_line(state, "  " + raw + " = load i64, ptr " + cell)
         emit_store_raw(state, CoreType.IntType, instr.dest, raw)
     } else {
+        let args: [str] = []
+        push(args, "ptr " + array)
+        push(args, "i64 " + offset)
+        append_origin(state, args, instr.origin)
         let boxed = next_temp(state)
         emit_runtime_call(state, boxed, "ptr", "x_array_index", args)
         emit_store_boxed(state, instr.dest, slot_type(func, instr.dest), boxed)
@@ -750,13 +782,18 @@ fn emit_array_index(state: EmitState, func: CoreFunction, instr: CoreInstr, base
 }
 
 fn emit_check_index(state: EmitState, func: CoreFunction, instr: CoreInstr, base: i64, index: i64) void {
-    let array = emit_load(state, slot_type(func, base), base)
+    let base_type = slot_type(func, base)
+    let array = emit_load(state, base_type, base)
     let offset = emit_load(state, CoreType.IntType, index)
-    let args: [str] = []
-    push(args, "ptr " + array)
-    push(args, "i64 " + offset)
-    append_origin(state, args, instr.origin)
-    emit_runtime_call(state, "", "void", "x_check_index", args)
+    if is_i64_array(base_type) {
+        emit_i64_array_bounds(state, array, offset, instr.origin)
+    } else {
+        let args: [str] = []
+        push(args, "ptr " + array)
+        push(args, "i64 " + offset)
+        append_origin(state, args, instr.origin)
+        emit_runtime_call(state, "", "void", "x_check_index", args)
+    }
     emit_store_void(state, instr.dest)
 }
 
@@ -764,15 +801,17 @@ fn emit_array_set(state: EmitState, func: CoreFunction, instr: CoreInstr, base: 
     let base_type = slot_type(func, base)
     let array = emit_load(state, base_type, base)
     let offset = emit_load(state, CoreType.IntType, index)
-    let args: [str] = []
-    push(args, "ptr " + array)
-    push(args, "i64 " + offset)
     if is_i64_array(base_type) {
+        emit_i64_array_bounds(state, array, offset, instr.origin)
         let raw = emit_load(state, CoreType.IntType, value)
-        push(args, "i64 " + raw)
-        append_origin(state, args, instr.origin)
-        emit_runtime_call(state, "", "void", "x_i64_array_set", args)
+        let items = emit_i64_array_items(state, array)
+        let cell = next_temp(state)
+        emit_line(state, "  " + cell + " = getelementptr i64, ptr " + items + ", i64 " + offset)
+        emit_line(state, "  store i64 " + raw + ", ptr " + cell)
     } else {
+        let args: [str] = []
+        push(args, "ptr " + array)
+        push(args, "i64 " + offset)
         let boxed = emit_box_slot(state, func, value)
         push(args, "ptr " + boxed)
         append_origin(state, args, instr.origin)
@@ -808,11 +847,16 @@ fn len_helper_name(ty: CoreType) str {
 fn emit_len(state: EmitState, func: CoreFunction, instr: CoreInstr, source: i64) void {
     let ty = slot_type(func, source)
     let value = emit_load(state, ty, source)
-    let args: [str] = []
-    push(args, "ptr " + value)
-    let length = next_temp(state)
-    emit_runtime_call(state, length, "i64", len_helper_name(ty), args)
-    emit_store_raw(state, CoreType.IntType, instr.dest, length)
+    if is_i64_array(ty) {
+        let length = emit_i64_array_length(state, value)
+        emit_store_raw(state, CoreType.IntType, instr.dest, length)
+    } else {
+        let args: [str] = []
+        push(args, "ptr " + value)
+        let length = next_temp(state)
+        emit_runtime_call(state, length, "i64", len_helper_name(ty), args)
+        emit_store_raw(state, CoreType.IntType, instr.dest, length)
+    }
 }
 
 fn emit_record_new(state: EmitState, func: CoreFunction, instr: CoreInstr,
@@ -1519,10 +1563,8 @@ fn emit_declarations(state: EmitState) void {
     emit_line(state, "declare ptr @x_array_new(i64, ptr)")
     emit_line(state, "declare ptr @x_i64_array_new(i64, ptr)")
     emit_line(state, "declare ptr @x_array_index(ptr, i64, i64, i64, ptr)")
-    emit_line(state, "declare i64 @x_i64_array_index(ptr, i64, i64, i64, ptr)")
     emit_line(state, "declare void @x_check_index(ptr, i64, i64, i64, ptr)")
     emit_line(state, "declare void @x_array_set(ptr, i64, ptr, i64, i64, ptr)")
-    emit_line(state, "declare void @x_i64_array_set(ptr, i64, i64, i64, i64, ptr)")
     emit_line(state, "declare void @x_array_push(ptr, ptr)")
     emit_line(state, "declare void @x_i64_array_push(ptr, i64)")
     emit_line(state, "declare i64 @x_array_len(ptr)")

@@ -101,130 +101,74 @@ x_fn_parse_5Fi64:                       # @x_fn_parse_5Fi64
 x_fn_parse_5Ffactor:                    # @x_fn_parse_5Ffactor
 .seh_proc x_fn_parse_5Ffactor
 # %bb.0:                                # %entry
-	pushq	%r15
-	.seh_pushreg %r15
-	pushq	%r14
-	.seh_pushreg %r14
 	pushq	%rsi
 	.seh_pushreg %rsi
-	pushq	%rdi
-	.seh_pushreg %rdi
-	pushq	%rbp
-	.seh_pushreg %rbp
-	pushq	%rbx
-	.seh_pushreg %rbx
-	subq	$56, %rsp
-	.seh_stackalloc 56
+	subq	$48, %rsp
+	.seh_stackalloc 48
 	.seh_endprologue
+	cmpq	$0, 16(%rdx)
+	jle	.LBB1_8
+# %bb.1:                                # %x_l9
 	movq	%rdx, %rsi
-	movq	%rcx, %r14
-	leaq	.L.c2(%rip), %r15
-	movq	%r15, 32(%rsp)
-	movl	$12, %r8d
-	movl	$17, %r9d
-	movq	%rdx, %rcx
-	xorl	%edx, %edx
-	callq	x_i64_array_index
-	movq	%rax, %rbx
-	movq	%r15, 32(%rsp)
-	movl	$13, %r8d
-	movl	$17, %r9d
-	movq	%r14, %rcx
-	movq	%rax, %rdx
-	callq	x_i64_array_index
-	incq	%rbx
-	seto	%bpl
-	cmpq	$103, %rax
-	jne	.LBB1_4
-# %bb.1:                                # %bb1
-	movq	%r15, 32(%rsp)
-	movl	$15, %r8d
-	movl	$9, %r9d
-	movq	%rsi, %rcx
-	xorl	%edx, %edx
-	callq	x_check_index
-	testb	%bpl, %bpl
-	jne	.LBB1_7
+	movq	8(%rdx), %rdx
+	movq	(%rdx), %r8
+	testq	%r8, %r8
+	js	.LBB1_9
 # %bb.2:                                # %x_l9
-	movq	%r15, 40(%rsp)
-	movq	$9, 32(%rsp)
-	movl	$15, %r9d
-	movq	%rsi, %rcx
-	xorl	%edx, %edx
-	movq	%rbx, %r8
-	callq	x_i64_array_set
-	movq	%r14, %rcx
+	cmpq	16(%rcx), %r8
+	jge	.LBB1_9
+# %bb.3:                                # %x_l11
+	movq	8(%rcx), %rax
+	movq	(%rax,%r8,8), %rax
+	incq	%r8
+	movq	%r8, (%rdx)
+	cmpq	$103, %rax
+	jne	.LBB1_7
+# %bb.4:                                # %x_l17
 	movq	%rsi, %rdx
 	callq	x_fn_parse_5Fsum
-	movq	%rax, %rdi
-	movq	%r15, 32(%rsp)
-	movl	$17, %r8d
-	movl	$9, %r9d
-	movq	%rsi, %rcx
-	xorl	%edx, %edx
-	callq	x_check_index
-	movq	%r15, 32(%rsp)
-	movl	$17, %r8d
-	movl	$18, %r9d
-	movq	%rsi, %rcx
-	xorl	%edx, %edx
-	callq	x_i64_array_index
-	incq	%rax
-	jo	.LBB1_9
-# %bb.3:                                # %x_l11
-	movq	%r15, 40(%rsp)
-	movq	$9, 32(%rsp)
-	movl	$17, %r9d
-	movq	%rsi, %rcx
-	xorl	%edx, %edx
-	movq	%rax, %r8
-	jmp	.LBB1_6
-.LBB1_4:                                # %bb3
-	movq	%rax, %rdi
-	movq	%r15, 32(%rsp)
-	movl	$20, %r8d
-	movl	$5, %r9d
-	movq	%rsi, %rcx
-	xorl	%edx, %edx
-	callq	x_check_index
-	testb	%bpl, %bpl
-	jne	.LBB1_8
-# %bb.5:                                # %x_l13
-	movq	%r15, 40(%rsp)
-	movq	$5, 32(%rsp)
-	movl	$20, %r9d
-	movq	%rsi, %rcx
-	xorl	%edx, %edx
-	movq	%rbx, %r8
-.LBB1_6:                                # %common.ret
-	callq	x_i64_array_set
-	movq	%rdi, %rax
+	cmpq	$0, 16(%rsi)
+	jle	.LBB1_10
+# %bb.5:                                # %x_l21
+	movq	8(%rsi), %rcx
+	movq	(%rcx), %rdx
+	incq	%rdx
+	jo	.LBB1_11
+# %bb.6:                                # %x_l25
+	movq	%rdx, (%rcx)
+.LBB1_7:                                # %common.ret
 	.seh_startepilogue
-	addq	$56, %rsp
-	popq	%rbx
-	popq	%rbp
-	popq	%rdi
+	addq	$48, %rsp
 	popq	%rsi
-	popq	%r14
-	popq	%r15
 	.seh_endepilogue
 	retq
-.LBB1_7:                                # %x_l8
-	movq	%r15, 32(%rsp)
-	leaq	.L.c0(%rip), %rcx
-	leaq	.L.c1(%rip), %rdx
-	movl	$15, %r8d
-	movl	$18, %r9d
-	callq	x_fault
-.LBB1_8:                                # %x_l12
-	movq	%r15, 32(%rsp)
-	leaq	.L.c0(%rip), %rcx
-	leaq	.L.c1(%rip), %rdx
-	movl	$20, %r8d
-	movl	$14, %r9d
-	callq	x_fault
 .LBB1_9:                                # %x_l10
-	movq	%r15, 32(%rsp)
+	leaq	.L.c2(%rip), %rax
+	movq	%rax, 32(%rsp)
+	leaq	.L.c3(%rip), %rcx
+	leaq	.L.c4(%rip), %rdx
+	movl	$13, %r8d
+	movl	$17, %r9d
+	callq	x_fault
+.LBB1_8:                                # %x_l8
+	leaq	.L.c2(%rip), %rax
+	movq	%rax, 32(%rsp)
+	leaq	.L.c3(%rip), %rcx
+	leaq	.L.c4(%rip), %rdx
+	movl	$12, %r8d
+	movl	$17, %r9d
+	callq	x_fault
+.LBB1_10:                               # %x_l18
+	leaq	.L.c2(%rip), %rax
+	movq	%rax, 32(%rsp)
+	leaq	.L.c3(%rip), %rcx
+	leaq	.L.c4(%rip), %rdx
+	movl	$17, %r8d
+	movl	$9, %r9d
+	callq	x_fault
+.LBB1_11:                               # %x_l22
+	leaq	.L.c2(%rip), %rax
+	movq	%rax, 32(%rsp)
 	leaq	.L.c0(%rip), %rcx
 	leaq	.L.c1(%rip), %rdx
 	movl	$17, %r8d
@@ -242,10 +186,6 @@ x_fn_parse_5Ffactor:                    # @x_fn_parse_5Ffactor
 x_fn_parse_5Fterm:                      # @x_fn_parse_5Fterm
 .seh_proc x_fn_parse_5Fterm
 # %bb.0:                                # %entry
-	pushq	%r15
-	.seh_pushreg %r15
-	pushq	%r14
-	.seh_pushreg %r14
 	pushq	%rsi
 	.seh_pushreg %rsi
 	pushq	%rdi
@@ -255,95 +195,74 @@ x_fn_parse_5Fterm:                      # @x_fn_parse_5Fterm
 	subq	$48, %rsp
 	.seh_stackalloc 48
 	.seh_endprologue
-	movq	%rdx, %rdi
-	movq	%rcx, %rbx
+	movq	%rdx, %rsi
+	movq	%rcx, %rdi
 	callq	x_fn_parse_5Ffactor
-	movq	%rax, %rsi
-	leaq	.L.c2(%rip), %r15
+	cmpq	$0, 16(%rsi)
+	jle	.LBB2_6
+# %bb.1:
+	movq	%rax, %rbx
 	.p2align	4
-.LBB2_1:                                # %entry
+.LBB2_2:                                # %x_l33
                                         # =>This Inner Loop Header: Depth=1
-	movq	%r15, 32(%rsp)
+	movq	8(%rsi), %rax
+	movq	(%rax), %rcx
+	cmpq	16(%rdi), %rcx
+	jge	.LBB2_3
+# %bb.7:                                # %x_l45
+                                        #   in Loop: Header=BB2_2 Depth=1
+	testq	%rcx, %rcx
+	js	.LBB2_10
+# %bb.8:                                # %x_l47
+                                        #   in Loop: Header=BB2_2 Depth=1
+	movq	8(%rdi), %rdx
+	cmpq	$102, (%rdx,%rcx,8)
+	jne	.LBB2_3
+# %bb.4:                                # %x_l41
+                                        #   in Loop: Header=BB2_2 Depth=1
+	incq	%rcx
+	movq	%rcx, (%rax)
+	movq	%rdi, %rcx
+	movq	%rsi, %rdx
+	callq	x_fn_parse_5Ffactor
+	imulq	%rax, %rbx
+	jo	.LBB2_9
+# %bb.5:                                # %x_l43
+                                        #   in Loop: Header=BB2_2 Depth=1
+	cmpq	$0, 16(%rsi)
+	jg	.LBB2_2
+.LBB2_6:                                # %x_l32
+	leaq	.L.c2(%rip), %rax
+	movq	%rax, 32(%rsp)
+	leaq	.L.c3(%rip), %rcx
+	leaq	.L.c4(%rip), %rdx
 	movl	$26, %r8d
 	movl	$11, %r9d
-	movq	%rdi, %rcx
-	xorl	%edx, %edx
-	callq	x_i64_array_index
-	movq	%rax, %r14
-	movq	%rbx, %rcx
-	callq	x_array_len
-	cmpq	%rax, %r14
-	jge	.LBB2_7
-# %bb.2:                                # %bb4
-                                        #   in Loop: Header=BB2_1 Depth=1
-	movq	%r15, 32(%rsp)
-	movl	$26, %r8d
-	movl	$43, %r9d
-	movq	%rdi, %rcx
-	xorl	%edx, %edx
-	callq	x_i64_array_index
-	movq	%r15, 32(%rsp)
-	movl	$26, %r8d
-	movl	$36, %r9d
-	movq	%rbx, %rcx
-	movq	%rax, %rdx
-	callq	x_i64_array_index
-	cmpq	$102, %rax
-	jne	.LBB2_7
-# %bb.3:                                # %bb2
-                                        #   in Loop: Header=BB2_1 Depth=1
-	movq	%r15, 32(%rsp)
-	movl	$27, %r8d
-	movl	$9, %r9d
-	movq	%rdi, %rcx
-	xorl	%edx, %edx
-	callq	x_check_index
-	movq	%r15, 32(%rsp)
-	movl	$27, %r8d
-	movl	$18, %r9d
-	movq	%rdi, %rcx
-	xorl	%edx, %edx
-	callq	x_i64_array_index
-	incq	%rax
-	jo	.LBB2_6
-# %bb.4:                                # %x_l15
-                                        #   in Loop: Header=BB2_1 Depth=1
-	movq	%r15, 40(%rsp)
-	movq	$9, 32(%rsp)
-	movl	$27, %r9d
-	movq	%rdi, %rcx
-	xorl	%edx, %edx
-	movq	%rax, %r8
-	callq	x_i64_array_set
-	movq	%rbx, %rcx
-	movq	%rdi, %rdx
-	callq	x_fn_parse_5Ffactor
-	imulq	%rax, %rsi
-	jno	.LBB2_1
-# %bb.5:                                # %x_l16
-	movq	%r15, 32(%rsp)
-	leaq	.L.c0(%rip), %rcx
-	leaq	.L.c1(%rip), %rdx
-	movl	$29, %r8d
-	movl	$17, %r9d
 	callq	x_fault
-.LBB2_7:                                # %bb3
-	movq	%rsi, %rax
+.LBB2_3:                                # %bb3
+	movq	%rbx, %rax
 	.seh_startepilogue
 	addq	$48, %rsp
 	popq	%rbx
 	popq	%rdi
 	popq	%rsi
-	popq	%r14
-	popq	%r15
 	.seh_endepilogue
 	retq
-.LBB2_6:                                # %x_l14
-	movq	%r15, 32(%rsp)
+.LBB2_10:                               # %x_l46
+	leaq	.L.c2(%rip), %rax
+	movq	%rax, 32(%rsp)
+	leaq	.L.c3(%rip), %rcx
+	leaq	.L.c4(%rip), %rdx
+	movl	$26, %r8d
+	movl	$36, %r9d
+	callq	x_fault
+.LBB2_9:                                # %x_l42
+	leaq	.L.c2(%rip), %rax
+	movq	%rax, 32(%rsp)
 	leaq	.L.c0(%rip), %rcx
 	leaq	.L.c1(%rip), %rdx
-	movl	$27, %r8d
-	movl	$18, %r9d
+	movl	$29, %r8d
+	movl	$17, %r9d
 	callq	x_fault
 	int3
 	.seh_endproc
@@ -357,10 +276,6 @@ x_fn_parse_5Fterm:                      # @x_fn_parse_5Fterm
 x_fn_parse_5Fsum:                       # @x_fn_parse_5Fsum
 .seh_proc x_fn_parse_5Fsum
 # %bb.0:                                # %entry
-	pushq	%r15
-	.seh_pushreg %r15
-	pushq	%r14
-	.seh_pushreg %r14
 	pushq	%rsi
 	.seh_pushreg %rsi
 	pushq	%rdi
@@ -370,145 +285,97 @@ x_fn_parse_5Fsum:                       # @x_fn_parse_5Fsum
 	subq	$48, %rsp
 	.seh_stackalloc 48
 	.seh_endprologue
-	movq	%rdx, %rdi
-	movq	%rcx, %rbx
+	movq	%rdx, %rsi
+	movq	%rcx, %rdi
 	callq	x_fn_parse_5Fterm
-	movq	%rax, %rsi
-	leaq	.L.c2(%rip), %r15
+	cmpq	$0, 16(%rsi)
+	jle	.LBB3_9
+# %bb.1:
+	movq	%rax, %rbx
+	jmp	.LBB3_2
 	.p2align	4
-.LBB3_1:                                # %entry
+.LBB3_7:                                # %x_l61
+                                        #   in Loop: Header=BB3_2 Depth=1
+	incq	%rcx
+	movq	%rcx, (%rax)
+	movq	%rdi, %rcx
+	movq	%rsi, %rdx
+	callq	x_fn_parse_5Fterm
+	addq	%rax, %rbx
+	jo	.LBB3_13
+.LBB3_8:                                # %bb6
+                                        #   in Loop: Header=BB3_2 Depth=1
+	cmpq	$0, 16(%rsi)
+	jle	.LBB3_9
+.LBB3_2:                                # %x_l49
                                         # =>This Inner Loop Header: Depth=1
-	movq	%r15, 32(%rsp)
-	movl	$36, %r8d
-	movl	$11, %r9d
+	movq	8(%rsi), %rax
+	movq	(%rax), %rcx
+	cmpq	16(%rdi), %rcx
+	jge	.LBB3_6
+# %bb.3:                                # %x_l51
+                                        #   in Loop: Header=BB3_2 Depth=1
+	testq	%rcx, %rcx
+	js	.LBB3_12
+# %bb.4:                                # %x_l53
+                                        #   in Loop: Header=BB3_2 Depth=1
+	movq	8(%rdi), %rdx
+	movq	(%rdx,%rcx,8), %rdx
+	cmpq	$100, %rdx
+	je	.LBB3_7
+# %bb.5:                                # %x_l53
+                                        #   in Loop: Header=BB3_2 Depth=1
+	cmpq	$101, %rdx
+	jne	.LBB3_6
+# %bb.10:                               # %x_l71
+                                        #   in Loop: Header=BB3_2 Depth=1
+	incq	%rcx
+	movq	%rcx, (%rax)
 	movq	%rdi, %rcx
-	xorl	%edx, %edx
-	callq	x_i64_array_index
-	movq	%rax, %r14
-	movq	%rbx, %rcx
-	callq	x_array_len
-	cmpq	%rax, %r14
-	jge	.LBB3_4
-# %bb.2:                                # %bb2
-                                        #   in Loop: Header=BB3_1 Depth=1
-	movq	%r15, 32(%rsp)
-	movl	$37, %r8d
-	movl	$28, %r9d
-	movq	%rdi, %rcx
-	xorl	%edx, %edx
-	callq	x_i64_array_index
-	movq	%r15, 32(%rsp)
-	movl	$37, %r8d
-	movl	$21, %r9d
-	movq	%rbx, %rcx
-	movq	%rax, %rdx
-	callq	x_i64_array_index
-	cmpq	$100, %rax
-	je	.LBB3_5
-# %bb.3:                                # %bb2
-                                        #   in Loop: Header=BB3_1 Depth=1
-	cmpq	$101, %rax
-	jne	.LBB3_4
-# %bb.8:                                # %bb7
-                                        #   in Loop: Header=BB3_1 Depth=1
-	movq	%r15, 32(%rsp)
-	movl	$43, %r8d
-	movl	$13, %r9d
-	movq	%rdi, %rcx
-	xorl	%edx, %edx
-	callq	x_check_index
-	movq	%r15, 32(%rsp)
-	movl	$43, %r8d
-	movl	$22, %r9d
-	movq	%rdi, %rcx
-	xorl	%edx, %edx
-	callq	x_i64_array_index
-	incq	%rax
-	jo	.LBB3_12
-# %bb.9:                                # %x_l23
-                                        #   in Loop: Header=BB3_1 Depth=1
-	movq	%r15, 40(%rsp)
-	movq	$13, 32(%rsp)
-	movl	$43, %r9d
-	movq	%rdi, %rcx
-	xorl	%edx, %edx
-	movq	%rax, %r8
-	callq	x_i64_array_set
-	movq	%rbx, %rcx
-	movq	%rdi, %rdx
+	movq	%rsi, %rdx
 	callq	x_fn_parse_5Fterm
-	subq	%rax, %rsi
-	jno	.LBB3_1
-	jmp	.LBB3_10
-	.p2align	4
-.LBB3_5:                                # %bb4
-                                        #   in Loop: Header=BB3_1 Depth=1
-	movq	%r15, 32(%rsp)
-	movl	$39, %r8d
-	movl	$13, %r9d
-	movq	%rdi, %rcx
-	xorl	%edx, %edx
-	callq	x_check_index
-	movq	%r15, 32(%rsp)
-	movl	$39, %r8d
-	movl	$22, %r9d
-	movq	%rdi, %rcx
-	xorl	%edx, %edx
-	callq	x_i64_array_index
-	incq	%rax
-	jo	.LBB3_11
-# %bb.6:                                # %x_l19
-                                        #   in Loop: Header=BB3_1 Depth=1
-	movq	%r15, 40(%rsp)
-	movq	$13, 32(%rsp)
-	movl	$39, %r9d
-	movq	%rdi, %rcx
-	xorl	%edx, %edx
-	movq	%rax, %r8
-	callq	x_i64_array_set
-	movq	%rbx, %rcx
-	movq	%rdi, %rdx
-	callq	x_fn_parse_5Fterm
-	addq	%rax, %rsi
-	jno	.LBB3_1
-# %bb.7:                                # %x_l20
-	movq	%r15, 32(%rsp)
-	leaq	.L.c0(%rip), %rcx
-	leaq	.L.c1(%rip), %rdx
-	movl	$41, %r8d
-	movl	$21, %r9d
-	callq	x_fault
-.LBB3_4:                                # %common.ret
-	movq	%rsi, %rax
-	.seh_startepilogue
-	addq	$48, %rsp
-	popq	%rbx
-	popq	%rdi
-	popq	%rsi
-	popq	%r14
-	popq	%r15
-	.seh_endepilogue
-	retq
-.LBB3_12:                               # %x_l22
-	movq	%r15, 32(%rsp)
-	leaq	.L.c0(%rip), %rcx
-	leaq	.L.c1(%rip), %rdx
-	movl	$43, %r8d
-	movl	$22, %r9d
-	callq	x_fault
-.LBB3_10:                               # %x_l24
-	movq	%r15, 32(%rsp)
+	subq	%rax, %rbx
+	jno	.LBB3_8
+# %bb.11:                               # %x_l72
+	leaq	.L.c2(%rip), %rax
+	movq	%rax, 32(%rsp)
 	leaq	.L.c0(%rip), %rcx
 	leaq	.L.c1(%rip), %rdx
 	movl	$45, %r8d
 	movl	$21, %r9d
 	callq	x_fault
-.LBB3_11:                               # %x_l18
-	movq	%r15, 32(%rsp)
+.LBB3_6:                                # %common.ret
+	movq	%rbx, %rax
+	.seh_startepilogue
+	addq	$48, %rsp
+	popq	%rbx
+	popq	%rdi
+	popq	%rsi
+	.seh_endepilogue
+	retq
+.LBB3_12:                               # %x_l52
+	leaq	.L.c2(%rip), %rax
+	movq	%rax, 32(%rsp)
+	leaq	.L.c3(%rip), %rcx
+	leaq	.L.c4(%rip), %rdx
+	movl	$37, %r8d
+	movl	$21, %r9d
+	callq	x_fault
+.LBB3_9:                                # %x_l48
+	leaq	.L.c2(%rip), %rax
+	movq	%rax, 32(%rsp)
+	leaq	.L.c3(%rip), %rcx
+	leaq	.L.c4(%rip), %rdx
+	movl	$36, %r8d
+	movl	$11, %r9d
+	callq	x_fault
+.LBB3_13:                               # %x_l62
+	leaq	.L.c2(%rip), %rax
+	movq	%rax, 32(%rsp)
 	leaq	.L.c0(%rip), %rcx
 	leaq	.L.c1(%rip), %rdx
-	movl	$39, %r8d
-	movl	$22, %r9d
+	movl	$41, %r8d
+	movl	$21, %r9d
 	callq	x_fault
 	int3
 	.seh_endproc
@@ -534,10 +401,11 @@ x_fn_main:                              # @x_fn_main
 	.seh_pushreg %rdi
 	pushq	%rbx
 	.seh_pushreg %rbx
-	subq	$248, %rsp
-	.seh_stackalloc 248
+	subq	$232, %rsp
+	.seh_stackalloc 232
 	.seh_endprologue
 	leaq	.L.c2(%rip), %rsi
+	xorl	%edi, %edi
 	movl	$54, %edx
 	movl	$28, %r8d
 	xorl	%ecx, %ecx
@@ -545,118 +413,94 @@ x_fn_main:                              # @x_fn_main
 	callq	x_arg
 	movq	%rax, %rcx
 	callq	x_fn_parse_5Fi64
-	movq	%rax, %rdi
-	movq	$103, 64(%rsp)
-	movq	$103, 72(%rsp)
-	movq	$1, 80(%rsp)
-	movq	$100, 88(%rsp)
-	movq	$2, 96(%rsp)
-	movq	$104, 104(%rsp)
-	movq	$102, 112(%rsp)
-	movq	$4, 120(%rsp)
-	movq	$101, 128(%rsp)
-	movq	$103, 136(%rsp)
-	movq	$5, 144(%rsp)
-	movq	$100, 152(%rsp)
-	movq	$6, 160(%rsp)
-	movq	$104, 168(%rsp)
-	movq	$104, 176(%rsp)
-	movq	$102, 184(%rsp)
-	movq	$103, 192(%rsp)
-	movq	$7, 200(%rsp)
-	movq	$100, 208(%rsp)
-	movq	$8, 216(%rsp)
-	movq	$102, 224(%rsp)
-	movq	$9, 232(%rsp)
-	movq	$104, 240(%rsp)
-	leaq	64(%rsp), %rdx
+	movq	%rax, %rbx
+	movq	$103, 48(%rsp)
+	movq	$103, 56(%rsp)
+	movq	$1, 64(%rsp)
+	movq	$100, 72(%rsp)
+	movq	$2, 80(%rsp)
+	movq	$104, 88(%rsp)
+	movq	$102, 96(%rsp)
+	movq	$4, 104(%rsp)
+	movq	$101, 112(%rsp)
+	movq	$103, 120(%rsp)
+	movq	$5, 128(%rsp)
+	movq	$100, 136(%rsp)
+	movq	$6, 144(%rsp)
+	movq	$104, 152(%rsp)
+	movq	$104, 160(%rsp)
+	movq	$102, 168(%rsp)
+	movq	$103, 176(%rsp)
+	movq	$7, 184(%rsp)
+	movq	$100, 192(%rsp)
+	movq	$8, 200(%rsp)
+	movq	$102, 208(%rsp)
+	movq	$9, 216(%rsp)
+	movq	$104, 224(%rsp)
+	leaq	48(%rsp), %rdx
 	movl	$23, %ecx
 	callq	x_i64_array_new
-	movq	%rax, %rbx
-	xorl	%eax, %eax
-	testq	%rdi, %rdi
-	jle	.LBB4_5
-# %bb.1:                                # %bb2.preheader
-	xorl	%eax, %eax
-	movabsq	$2049638230412172402, %r15      # imm = 0x1C71C71C71C71C72
-	leaq	56(%rsp), %r14
+	testq	%rbx, %rbx
+	jle	.LBB4_7
+# %bb.1:                                # %bb2.lr.ph
+	movq	%rax, %r14
+	xorl	%edi, %edi
+	movabsq	$2049638230412172402, %r12      # imm = 0x1C71C71C71C71C72
+	leaq	40(%rsp), %r15
 	.p2align	4
 .LBB4_3:                                # %bb2
                                         # =>This Inner Loop Header: Depth=1
-	movq	%rax, %r12
-	movq	%rsi, 32(%rsp)
-	movl	$2, %edx
-	movl	$59, %r8d
-	movl	$9, %r9d
-	movq	%rbx, %rcx
-	callq	x_check_index
-	movq	%rsi, 32(%rsp)
-	movl	$2, %edx
-	movl	$59, %r8d
-	movl	$22, %r9d
-	movq	%rbx, %rcx
-	callq	x_i64_array_index
-	movq	%rax, %rcx
-	imulq	%r15
+	cmpq	$2, 16(%r14)
+	jle	.LBB4_8
+# %bb.4:                                # %x_l86
+                                        #   in Loop: Header=BB4_3 Depth=1
+	movq	8(%r14), %r8
+	movq	16(%r8), %rcx
+	movq	%rcx, %rax
+	imulq	%r12
 	movq	%rdx, %rax
 	shrq	$63, %rax
 	addq	%rdx, %rax
 	leaq	(%rax,%rax,8), %rax
 	negq	%rax
-	leaq	(%rcx,%rax), %r8
-	incq	%r8
-	movq	%rsi, 40(%rsp)
-	movq	$9, 32(%rsp)
-	movl	$2, %edx
-	movl	$59, %r9d
-	movq	%rbx, %rcx
-	callq	x_i64_array_set
-	movq	%rsi, 32(%rsp)
-	movl	$17, %edx
-	movl	$60, %r8d
-	movl	$9, %r9d
-	movq	%rbx, %rcx
-	callq	x_check_index
-	movq	%rsi, 32(%rsp)
-	movl	$17, %edx
-	movl	$60, %r8d
-	movl	$23, %r9d
-	movq	%rbx, %rcx
-	callq	x_i64_array_index
-	movq	%rax, %rcx
-	imulq	%r15
+	addq	%rcx, %rax
+	incq	%rax
+	movq	%rax, 16(%r8)
+	cmpq	$17, 16(%r14)
+	jle	.LBB4_9
+# %bb.5:                                # %x_l99
+                                        #   in Loop: Header=BB4_3 Depth=1
+	movq	8(%r14), %r8
+	movq	136(%r8), %rcx
+	movq	%rcx, %rax
+	imulq	%r12
 	movq	%rdx, %rax
 	shrq	$63, %rax
 	addq	%rdx, %rax
 	leaq	(%rax,%rax,8), %rax
 	negq	%rax
-	leaq	(%rcx,%rax), %r8
-	incq	%r8
-	movq	%rsi, 40(%rsp)
-	movq	$9, 32(%rsp)
-	movl	$17, %edx
-	movl	$60, %r9d
-	movq	%rbx, %rcx
-	callq	x_i64_array_set
-	movq	$0, 56(%rsp)
+	addq	%rcx, %rax
+	incq	%rax
+	movq	%rax, 136(%r8)
+	movq	$0, 40(%rsp)
 	movl	$1, %ecx
-	movq	%r14, %rdx
+	movq	%r15, %rdx
 	callq	x_i64_array_new
-	movq	%rbx, %rcx
+	movq	%r14, %rcx
 	movq	%rax, %rdx
 	callq	x_fn_parse_5Fsum
-	addq	%r12, %rax
-	jo	.LBB4_4
+	addq	%rax, %rdi
+	jo	.LBB4_6
 # %bb.2:                                # %bb1
                                         #   in Loop: Header=BB4_3 Depth=1
-	decq	%rdi
+	decq	%rbx
 	jne	.LBB4_3
-.LBB4_5:                                # %bb3
-	movq	%rax, %rcx
+.LBB4_7:                                # %bb3
+	movq	%rdi, %rcx
 	callq	x_print_i64
 	xorl	%eax, %eax
 	.seh_startepilogue
-	addq	$248, %rsp
+	addq	$232, %rsp
 	popq	%rbx
 	popq	%rdi
 	popq	%rsi
@@ -665,7 +509,21 @@ x_fn_main:                              # @x_fn_main
 	popq	%r15
 	.seh_endepilogue
 	retq
-.LBB4_4:                                # %x_l40
+.LBB4_8:                                # %x_l74
+	movq	%rsi, 32(%rsp)
+	leaq	.L.c3(%rip), %rcx
+	leaq	.L.c4(%rip), %rdx
+	movl	$59, %r8d
+	movl	$9, %r9d
+	callq	x_fault
+.LBB4_9:                                # %x_l87
+	movq	%rsi, 32(%rsp)
+	leaq	.L.c3(%rip), %rcx
+	leaq	.L.c4(%rip), %rdx
+	movl	$60, %r8d
+	movl	$9, %r9d
+	callq	x_fault
+.LBB4_6:                                # %x_l100
 	movq	%rsi, 32(%rsp)
 	leaq	.L.c0(%rip), %rcx
 	leaq	.L.c1(%rip), %rdx
@@ -705,5 +563,11 @@ main:                                   # @main
 
 .L.c2:                                  # @.c2
 	.asciz	"benchmarks/perf/parser_tokens.x"
+
+.L.c3:                                  # @.c3
+	.asciz	"X-INDEX-BOUNDS"
+
+.L.c4:                                  # @.c4
+	.asciz	"array index is out of range"
 
 	.addrsig

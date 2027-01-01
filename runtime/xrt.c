@@ -3,6 +3,7 @@
 #include <fcntl.h>
 #include <inttypes.h>
 #include <io.h>
+#include <stddef.h>
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -66,6 +67,11 @@ struct XValue {
         XEnum en;
     } u;
 };
+
+/* compiler/llvm.x reads these fields directly for unboxed [i64] arrays. */
+_Static_assert(offsetof(XValue, u) == 8, "LLVM emitter expects the XValue union at offset 8");
+_Static_assert(offsetof(XIntArray, items) == 0, "LLVM emitter expects items at offset 0 of XIntArray");
+_Static_assert(offsetof(XIntArray, len) == 8, "LLVM emitter expects len at offset 8 of XIntArray");
 
 static XValue** g_args = NULL;
 static int64_t g_argc = 0;

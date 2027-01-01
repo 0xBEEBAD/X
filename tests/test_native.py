@@ -362,6 +362,20 @@ fn main() i64 {
     return xs[0]
 }
 '''}, "X-INDEX-BOUNDS", ""),
+    ("negative index", {"main.x": r'''fn main() i64 {
+    let xs = [1, 2]
+    print("start")
+    return xs[-1]
+}
+'''}, "X-INDEX-BOUNDS", "start\n"),
+    ("negative index assignment", {"main.x": r'''fn main() i64 {
+    var xs = [1, 2]
+    print("start")
+    xs[-1] = 5
+    print(xs)
+    return 0
+}
+'''}, "X-INDEX-BOUNDS", "start\n"),
     ("char_at", {"main.x": r'''fn main() i64 {
     print(char_at("abc", 3))
     return 0

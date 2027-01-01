@@ -1,6 +1,6 @@
 # Performance
 
-This is the second performance report for the native X backend. It compares checked X kernels with C programs that implement the same algorithms, build with the same clang and `-O2`, and run on the same machine. The X executable is produced from the X frontend through Core and LLVM IR; no Python or seed code runs inside it.
+This is the third performance report for the native X backend. It compares checked X kernels with C programs that implement the same algorithms, build with the same clang and `-O2`, and run on the same machine. The X executable is produced from the X frontend through Core and LLVM IR; no Python or seed code runs inside it.
 
 The harness, raw samples, medians, confidence intervals and generated assembly are in [benchmarks/results/perf-report.json](../benchmarks/results/perf-report.json) and [benchmarks/results/asm](../benchmarks/results/asm). This report covers the native-kernel slice only. Python dynamic workloads, model pipelines, floating-point kernels and tuned or unchecked C variants are pending; see [Scope and caveats](#scope-and-caveats).
 
@@ -14,14 +14,14 @@ The harness, raw samples, medians, confidence intervals and generated assembly a
 | OS | Windows 11, version 10.0.26100, AMD64 |
 | LLVM / clang | 22.1.8 (`clang version 22.1.8`, commit `ca7933e47d3a3451d81e72ac174dcb5aa28b59d1`) |
 | Python host | CPython 3.14.7 |
-| Native X compiler (warm compile) | `.audit/selfhost/s2-build/compiler.exe`, SHA-256 `0d7980ec494c131ced23dd4a15f7a8ec63cc07dac0be26cbf4bc4e8284d2f12d` |
+| Native X compiler (warm compile) | `.audit/selfhost/s2-build/compiler.exe`, SHA-256 `79e3bb709624a5415a1d4c231f26c515834dd4873702a8db5875d2fa9b32ccaa` |
 | Affinity | Harness and child processes pinned to logical CPU 0 with `psutil` |
 | Toolchain | [native/toolchain.json](../native/toolchain.json): Microsoft x64 ABI, LLVM 22.1.8, MSVC toolset 14.51.36231, Windows SDK 10.0.26100.0 |
 | Optimization | `-O2` for both X and C |
 | Threads | One process and one thread per run |
-| Harness run | 28.5 s wall time |
+| Harness run | 24.3 s wall time |
 
-The native compiler inputs are the self-hosted S2 compiler from the round 14 ladder; it is built from the same 13 compiler sources and produces the same IR as the S0 seed for each benchmark. The standalone Python S0 seed is used only for cold compilation.
+The native compiler inputs are the self-hosted S2 compiler from the round 15 ladder; it is built from the same 13 compiler sources and produces the same IR as the S0 seed for each benchmark. The standalone Python S0 seed is used only for cold compilation.
 
 ### Workloads
 
@@ -44,7 +44,7 @@ Small-argument runs of every benchmark are cross-checked against both the Python
 The full run, after building the native compiler with `python -X utf8 -B tools/selfhost.py --work .audit/selfhost --clean`, is:
 
 ```text
-python -X utf8 -B tools/perf_report.py --work .audit/perf-round14 \
+python -X utf8 -B tools/perf_report.py --work .audit/perf-round15 \
   --report benchmarks/results/perf-report.json \
   --asm-dir benchmarks/results/asm \
   --native-compiler .audit/selfhost/s2-build/compiler.exe
@@ -73,7 +73,7 @@ The runtime object is compiled once before the workload loop, separately from th
 clang -std=c11 -c -O2 runtime/xrt.c -o xrt.obj
 ```
 
-That runtime compile took **195.1 ms** and peaked at **74.7 MB** working set. The X link uses the same prebuilt runtime object for every program; a one-shot `tools/build_native.py` build additionally compiles `xrt.c` for every invocation.
+That runtime compile took **194.9 ms** and peaked at **74.7 MB** working set. The X link uses the same prebuilt runtime object for every program; a one-shot `tools/build_native.py` build additionally compiles `xrt.c` for every invocation.
 
 Each executable is then invoked directly with its workload arguments, for example `int_accum.exe 200000000`.
 
@@ -89,10 +89,10 @@ Each executable is then invoked directly with its workload arguments, for exampl
 
 | Metric | X | C |
 | --- | ---: | ---: |
-| Cold startup (`hello`, first invocation after build) | 6.600 ms | 5.785 ms |
+| Cold startup (`hello`, first invocation after build) | 6.960 ms | 5.758 ms |
 | Cold startup peak working set | 3.94 MB | 3.92 MB |
-| Warm startup median (`hello`, 30 timed runs) | 3.096 ms | 3.115 ms |
-| Warm startup ratio (X/C, 95% CI) | 0.994 [0.966, 1.026] | |
+| Warm startup median (`hello`, 30 timed runs) | 3.107 ms | 3.122 ms |
+| Warm startup ratio (X/C, 95% CI) | 0.995 [0.978, 1.013] | |
 | `hello` executable size | 199,680 bytes | 146,944 bytes |
 
 The cold numbers are single observations and include the first-run overhead in this harness, not a purged file-cache measurement. Warm startup is indistinguishable at this resolution; the interval straddles 1.0.
@@ -101,50 +101,60 @@ There is no Python interpreter in the native executables, so Python runtime over
 
 | Workload | S0 emit (ms) | Native X emit (ms) | S0 emit overhead (ms) |
 | --- | ---: | ---: | ---: |
-| `hello` | 379.9 | 4.3 | 375.6 |
-| `int_accum` | 405.1 | 5.1 | 399.9 |
-| `byte_scan` | 431.7 | 6.6 | 425.1 |
-| `parser_tokens` | 519.4 | 14.7 | 504.6 |
-| `dot_i64` | 433.7 | 6.5 | 427.2 |
+| `hello` | 382.5 | 4.3 | 378.3 |
+| `int_accum` | 409.3 | 5.2 | 404.1 |
+| `byte_scan` | 432.8 | 6.8 | 426.0 |
+| `parser_tokens` | 532.0 | 16.1 | 515.9 |
+| `dot_i64` | 436.1 | 6.5 | 429.6 |
 
 Python-hosted execution of the benchmarks through `python -m bootstrap.s0` is checked for correctness only; it is not part of the native timing table. Python script runtime, dynamic-call overhead, Python operations and a real model pipeline are M4 work and are not measured here.
 
 ## Runtime results
 
-All times are milliseconds and include process startup. "Net" subtracts the warm `hello` median (X 3.096 ms, C 3.115 ms) and is approximate. Peak working set is in MB.
+All times are milliseconds and include process startup. "Net" subtracts the warm `hello` median (X 3.107 ms, C 3.122 ms) and is approximate. Peak working set is in MB.
 
 | Workload | X median [min, max] | C median [min, max] | X/C ratio [95% CI] | X net | C net | Net ratio | Peak X / C |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `hello` | 3.096 [2.996, 3.866] | 3.115 [2.991, 3.420] | 0.994 [0.966, 1.026] | — | — | — | 3.94 / 3.92 |
-| `int_accum` | 42.735 [42.471, 44.899] | 43.119 [42.855, 43.472] | 0.991 [0.989, 0.993] | 39.639 | 40.004 | 0.99 | 3.94 / 3.91 |
-| `byte_scan` | 67.295 [66.857, 69.492] | 15.509 [14.983, 16.188] | 4.339 [4.303, 4.382] | 64.199 | 12.394 | 5.18 | 3.95 / 3.91 |
-| `parser_tokens` | 24.834 [24.409, 25.534] | 4.162 [4.016, 4.447] | 5.966 [5.880, 6.007] | 21.739 | 1.048 | 20.75 | 12.14 / 3.92 |
-| `dot_i64` | 78.326 [77.786, 79.649] | 10.434 [10.191, 10.673] | 7.507 [7.455, 7.573] | 75.230 | 7.319 | 10.28 | 3.96 / 3.92 |
+| `hello` | 3.107 [2.997, 5.058] | 3.122 [2.988, 3.284] | 0.995 [0.978, 1.013] | — | — | — | 3.94 / 3.92 |
+| `int_accum` | 42.679 [42.497, 45.107] | 43.101 [42.816, 43.588] | 0.990 [0.986, 0.993] | 39.572 | 39.979 | 0.99 | 3.94 / 3.91 |
+| `byte_scan` | 18.740 [18.494, 20.480] | 15.296 [14.960, 16.181] | 1.225 [1.211, 1.236] | 15.633 | 12.174 | 1.28 | 3.94 / 3.91 |
+| `parser_tokens` | 10.018 [9.734, 10.470] | 4.141 [3.946, 4.497] | 2.419 [2.380, 2.466] | 6.911 | 1.020 | 6.78 | 12.13 / 3.92 |
+| `dot_i64` | 14.240 [14.027, 14.514] | 10.260 [10.076, 10.975] | 1.388 [1.378, 1.394] | 11.133 | 7.138 | 1.56 | 3.96 / 3.92 |
 
-`parser_tokens` has a very small C runtime (4.2 ms total, about 1.0 ms net), so its net ratio is especially sensitive to the startup subtraction. The process-level ratio and its interval are the direct measurements; the net columns are context.
+The process-level ratio is the direct measurement; the net ratio is approximate and matters most for `parser_tokens`, whose C process is dominated by startup (4.14 ms total, about 1.02 ms net). The `X` and `C` medians include startup; the net columns use `hello` medians measured in a different process.
 
-Under the plan's proposed rule, a win requires the entire X/C interval to be below 0.98. None of these intervals qualifies: `int_accum` matches C closely (0.991 [0.989, 0.993]) and `hello` is within startup noise, so this report calls them parity rather than a win. No universal speed claim follows from these five programs.
+Under the plan's proposed rule, a win requires the entire X/C interval to be below 0.98. None of these intervals qualifies: `int_accum` is at parity (0.990 [0.986, 0.993]) and `hello` is within startup noise. No universal speed claim follows from these five programs.
 
-## Unboxed `[i64]` arrays
+## Native `[i64]` arrays: unboxing and inlining
 
-The round 13 report identified boxed arrays and retained allocations as the main causes of the gaps on `byte_scan`, `dot_i64` and `parser_tokens`. Round 14 added an unboxed native representation for arrays whose element type is `i64`:
+The round 13 report identified boxed arrays and retained allocations as the main causes of the gaps on `byte_scan`, `dot_i64` and `parser_tokens`. Round 14 unboxed native `[i64]` arrays; round 15 inlined their access.
 
-- LLVM array literals, indexing, assignment and `push` on `[i64]` dispatch to raw `i64` runtime helpers (`x_i64_array_new`, `x_i64_array_index`, `x_i64_array_set`, `x_i64_array_push`) instead of boxing elements.
+Round 14 added an unboxed native representation for arrays whose element type is `i64`:
+
+- LLVM array literals, indexing, assignment and `push` on `[i64]` dispatch to raw `i64` runtime helpers instead of boxing elements.
 - The runtime stores those arrays as `XV_I64_ARRAY` with contiguous `int64_t` elements. Small arrays keep up to four elements inline in the same allocation as the box header; larger arrays use a separate heap buffer.
 - Arrays of other element types (strings, records, enums, nested arrays) still use boxed elements. Both forms share the same X semantics: mutable reference arrays, aliasing, structural equality, formatting, `len`, `push`, bounds and index-assignment diagnostics. Equality handles either representation, and the runtime foreign-call path reads either form.
-- The interpreter engines are unchanged; the specialization is in the native LLVM emitter and runtime. The new [test_native.py](../tests/test_native.py) case `test_i64_arrays_preserve_semantics` checks mutation, aliasing, nested arrays, records and enum payloads, equality, returns and growth past the inline capacity at `-O0` and `-O2` against the reference.
 
-Two harness runs on the same machine and settings, before and after this change:
+Round 15 removed the per-access runtime calls for `[i64]` arrays in the LLVM emitter:
 
-| Workload | Round 13 X median | Round 14 X median | X speedup | Round 13 X/C | Round 14 X/C | Round 13 -> 14 peak X |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `hello` | 3.078 ms | 3.096 ms | — | 1.004 | 0.994 | 3.95 -> 3.94 MB |
-| `int_accum` | 42.743 ms | 42.735 ms | 1.00× | 0.992 | 0.991 | 3.94 -> 3.94 MB |
-| `byte_scan` | 112.730 ms | 67.295 ms | 1.68× | 7.282 | 4.339 | 3.96 -> 3.95 MB |
-| `parser_tokens` | 108.878 ms | 24.834 ms | 4.38× | 24.692 | 5.966 | 139.17 -> 12.14 MB |
-| `dot_i64` | 127.947 ms | 78.326 ms | 1.63× | 12.292 | 7.507 | 4.07 -> 3.96 MB |
+- `len` loads the array length directly from the runtime header.
+- Reading an element checks `index < 0` and `index >= len` inline, branches to an `X-INDEX-BOUNDS` fault with the Core origin when needed, loads the items pointer and loads the `i64` element.
+- Index assignment repeats the inline bounds check and stores the raw `i64`; `check-index` also uses the inline check.
+- Array literals and `push` still call the runtime (`x_i64_array_new`, `x_i64_array_push`), because they allocate or grow storage.
+- The emitter reads the `XV_I64_ARRAY` header at fixed offsets (`XValue` union at 8, `XIntArray.items` at union offset 0, `XIntArray.len` at union offset 8). `runtime/xrt.c` asserts those offsets with `_Static_assert`, so a layout change fails the runtime build rather than silently corrupting native code.
+- The interpreter engines are unchanged. The new [test_native.py](../tests/test_native.py) case `test_i64_arrays_preserve_semantics` checks mutation, aliasing, nested arrays, records and enum payloads, equality, returns and growth past the inline capacity at `-O0` and `-O2` against the reference; the runtime fault cases also check out-of-bounds reads, assignment order, empty arrays and negative indices.
 
-The rounds were separate runs, not a same-session A/B; C medians also moved slightly between runs (`parser_tokens` C 4.410 -> 4.162 ms, `dot_i64` C 10.409 -> 10.434 ms), so compare the ratios with that caveat. `parser_tokens` improves most: no `x_box_int` on each `pos[0]` write and no boxed `[0]` literal remain, and its peak drops from 139.17 MB to 12.14 MB. The remaining parser memory is dominated by allocating a fresh `pos` array each round. Compile times, startup and `int_accum` are unchanged within noise.
+Three harness runs on the same machine and settings, after each change:
+
+| Workload | Round 13 X | Round 14 X | Round 15 X | Round 13 X/C | Round 14 X/C | Round 15 X/C | Round 15 net ratio | Peak X round 13 -> 14 -> 15 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `hello` | 3.078 ms | 3.096 ms | 3.107 ms | 1.004 | 0.994 | 0.995 | — | 3.95 -> 3.94 -> 3.94 MB |
+| `int_accum` | 42.743 ms | 42.735 ms | 42.679 ms | 0.992 | 0.991 | 0.990 | 0.99 | 3.94 -> 3.94 -> 3.94 MB |
+| `byte_scan` | 112.730 ms | 67.295 ms | 18.740 ms | 7.282 | 4.339 | 1.225 | 1.28 | 3.96 -> 3.95 -> 3.94 MB |
+| `parser_tokens` | 108.878 ms | 24.834 ms | 10.018 ms | 24.692 | 5.966 | 2.419 | 6.78 | 139.17 -> 12.14 -> 12.13 MB |
+| `dot_i64` | 127.947 ms | 78.326 ms | 14.240 ms | 12.292 | 7.507 | 1.388 | 1.56 | 4.07 -> 3.96 -> 3.96 MB |
+
+From round 13 to round 15, X medians fell by 6.0× on `byte_scan`, 10.9× on `parser_tokens` and 9.0× on `dot_i64`; from round 14 to round 15 they fell by 3.6×, 2.5× and 5.5×. `parser_tokens` peak working set fell from 139.17 MB to 12.13 MB because per-write boxing and the boxed `[0]` literal are gone; the remaining memory is the fresh `pos` array allocated each round. `int_accum`, startup and compile times are unchanged within noise. The rounds were separate runs, not a same-session A/B, and C medians also moved slightly; compare ratios with that caveat.
 
 ## Compilation results
 
@@ -152,32 +162,32 @@ All compile times are milliseconds and are medians of 5 interleaved rounds. X co
 
 | Workload | X cold total | S0 emit | Clang IR | Link | Cold peak | X warm total | Native emit | Clang IR | Link | Warm peak | C compile | C peak | Cold / C | Warm / C |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `hello` | 465.0 | 379.9 | 27.2 | 59.0 | 32.3 | 83.1 | 4.3 | 22.6 | 56.2 | 27.4 | 81.3 | 18.8 | 5.719 [5.330, 5.803] | 1.022 [0.952, 1.038] |
-| `int_accum` | 495.3 | 405.1 | 31.0 | 58.7 | 32.2 | 89.2 | 5.1 | 26.8 | 57.4 | 31.0 | 86.8 | 18.8 | 5.703 [5.602, 5.846] | 1.027 [1.004, 1.065] |
-| `byte_scan` | 523.6 | 431.7 | 32.8 | 59.4 | 32.2 | 91.5 | 6.6 | 28.4 | 56.1 | 31.8 | 89.6 | 18.8 | 5.841 [5.782, 5.948] | 1.021 [1.008, 1.064] |
-| `parser_tokens` | 616.8 | 519.4 | 38.2 | 59.6 | 32.7 | 105.8 | 14.7 | 33.9 | 56.5 | 32.4 | 95.9 | 18.8 | 6.431 [6.335, 6.472] | 1.103 [1.071, 1.121] |
-| `dot_i64` | 527.8 | 433.7 | 34.2 | 59.5 | 32.2 | 91.3 | 6.5 | 28.7 | 56.2 | 31.9 | 90.4 | 18.8 | 5.842 [5.786, 6.027] | 1.011 [0.992, 1.070] |
+| `hello` | 468.3 | 382.5 | 27.1 | 60.1 | 32.1 | 84.3 | 4.3 | 23.2 | 57.1 | 27.3 | 84.6 | 18.8 | 5.538 [5.289, 5.827] | 0.997 [0.952, 1.074] |
+| `int_accum` | 500.3 | 409.3 | 31.3 | 59.1 | 32.6 | 88.7 | 5.2 | 26.8 | 57.2 | 30.8 | 87.3 | 18.8 | 5.734 [5.646, 5.763] | 1.017 [0.999, 1.056] |
+| `byte_scan` | 526.6 | 432.8 | 34.5 | 59.3 | 32.4 | 94.9 | 6.8 | 29.8 | 57.9 | 32.3 | 91.5 | 18.8 | 5.758 [5.455, 5.924] | 1.038 [0.983, 1.068] |
+| `parser_tokens` | 630.7 | 532.0 | 38.0 | 60.3 | 32.8 | 106.7 | 16.1 | 33.5 | 57.0 | 32.6 | 98.0 | 18.8 | 6.439 [6.191, 6.593] | 1.089 [1.047, 1.124] |
+| `dot_i64` | 530.2 | 436.1 | 34.2 | 59.1 | 32.4 | 92.0 | 6.5 | 29.5 | 56.0 | 32.3 | 90.2 | 18.8 | 5.880 [5.649, 6.010] | 1.020 [0.980, 1.047] |
 
-Cold X compile is dominated by S0 emission (380–519 ms, 4.7–5.4 times the whole C compile); total cold X compile is 5.7–6.4 times C. With the native compiler, total X compile time is within about 11% of the C compile time; native X emission itself is only 4–15 ms and clang IR compilation plus link accounts for the rest. Peak compile memory is roughly 27–33 MB for X versus 19 MB for C.
+Cold X compile is dominated by S0 emission (383–532 ms, 4.5–5.4 times the whole C compile); total cold X compile is 5.5–6.4 times C. With the native compiler, total X compile time is within about 9% of the C compile time; native X emission itself is only 4–16 ms and clang IR compilation plus link accounts for the rest. Peak compile memory is roughly 27–33 MB for X versus 19 MB for C.
 
 ## Where X is still slower than C
 
-Four of the five workloads still show a gap above the plan's 1.25× target; the assembly and runtime show what remains.
+The plan asks for an investigation whenever native X exceeds 1.25 times matched C on a core kernel. Using the process-level ratio, `byte_scan` is just inside 1.25 and `parser_tokens` and `dot_i64` are above it; using the approximate net kernel ratio, all three are above 1.25. The assembly and runtime show what remains.
 
-- **`int_accum` (0.991):** The checked loop compiles to native integer adds with `jo` overflow branches. C uses the same checked addition for the sum (and a plain counter increment). There are no runtime helper calls or allocations in the loop. X is at parity with C.
-- **`byte_scan` (4.339):** Each element read in the inner loop now calls `x_i64_array_index` instead of `x_array_index` plus `x_unbox_int`; there is no boxing. The loop still makes one helper call per iteration (tag check, bounds check, return), so it cannot keep the table in registers or vectorize like C's contiguous `int64_t` array. See [byte_scan-x.s](../benchmarks/results/asm/byte_scan-x.s) and [byte_scan-c.s](../benchmarks/results/asm/byte_scan-c.s). The runtime peak stays near 4 MB because the loop does not allocate.
-- **`dot_i64` (7.507):** The inner loop calls `x_i64_array_index` twice per iteration and calls `x_array_len` on every loop-condition check (`j < len(a)`), then performs checked multiply and add. C uses a compile-time length, keeps the contiguous arrays in its optimized loop and hoists the length. There are no per-iteration heap allocations. See [dot_i64-x.s](../benchmarks/results/asm/dot_i64-x.s) and [dot_i64-c.s](../benchmarks/results/asm/dot_i64-c.s).
-- **`parser_tokens` (5.966, peak 12.14 MB):** Writes to `pos[0]` call `x_i64_array_set` with raw `i64`, reads call `x_i64_array_index` with no unboxing, and the `[0]` literal is a compact unboxed array. The parser still makes helper calls for every array read, write and `check-index` (14/7/8 static call sites in the generated assembly), and each round allocates a fresh `pos` array; C keeps the position in a scalar and performs no allocation. See [parser_tokens-x.s](../benchmarks/results/asm/parser_tokens-x.s) and [parser_tokens-c.s](../benchmarks/results/asm/parser_tokens-c.s).
+- **`int_accum` (0.990):** The checked loop compiles to native integer adds with `jo` overflow branches. C uses the same checked addition for the sum (and a plain counter increment). There are no runtime helper calls or allocations in the loop. X is at parity with C.
+- **`byte_scan` (1.225 process, about 1.28 net):** The inner loop has no helper calls: `len` and every `data[j]` access are inlined, with a checked add or subtract branch per element. LLVM hoists the length and items pointer out of the loop and removes the negative check for the peeled first iteration, leaving one upper-bound compare per element. C uses a fixed 256-entry local array and loop bound, so clang proves every access in bounds and removes that compare. See [byte_scan-x.s](../benchmarks/results/asm/byte_scan-x.s) and [byte_scan-c.s](../benchmarks/results/asm/byte_scan-c.s). The runtime peak stays near 4 MB because the loop does not allocate.
+- **`dot_i64` (1.388 process, about 1.56 net):** The inner loop has no helper calls: both array accesses, the length load for `j < len(a)` and the checked multiply/add are inline. LLVM hoists the array length and items pointers out of the loop and removes the negative check for the peeled first iteration, leaving one upper-bound compare per element and a scalar loop. C uses fixed 1024-entry local arrays and a constant loop bound, so clang removes bounds checks and unrolls the inner loop two times (the generated assembly shows two `imulq`/`jo`/`addq`/`jo` sequences per iteration). See [dot_i64-x.s](../benchmarks/results/asm/dot_i64-x.s) and [dot_i64-c.s](../benchmarks/results/asm/dot_i64-c.s).
+- **`parser_tokens` (2.419 process, about 6.78 net, peak 12.13 MB):** The parser loops have no array helper calls; array reads, writes, bounds checks and `len` are inline. What remains is a bounds check for every `tokens[...]` and `pos[...]` access, a fresh `pos` array allocation each round (`x_i64_array_new` with inline storage), and recursive function calls. C keeps the tokens in a fixed stack array, the position in a scalar and knows the token count, so it has no allocation or bounds checks. The process ratio is much smaller than the net ratio because C's kernel is only about 1.02 ms net while startup is about 3.1 ms. See [parser_tokens-x.s](../benchmarks/results/asm/parser_tokens-x.s) and [parser_tokens-c.s](../benchmarks/results/asm/parser_tokens-c.s).
 
-The next candidates are inlining array length, bounds checks and element loads for the known `[i64]` layout, hoisting invariant lengths in Core or LLVM, scalar replacement for one-element loop temporaries, and reclamation for boxed values. Those changes must preserve the checked semantics and the interpreter agreement tested by the suite. The unboxed array step shows the approach works: it turned two helper calls per element into one and removed per-write box allocations, with the measured gains above.
+The next candidates are scalar replacement for one-element loop temporaries (the `pos` array in `parser_tokens`), hoisting invariant array lengths and loop unrolling or vectorization where the checks permit, and reclamation for boxed values. Those changes must preserve checked semantics: every remaining bounds and overflow check stays unless Core analysis proves it redundant. The two native array steps together cut the gaps substantially: 6–11× faster X kernels than round 13, with `int_accum` still at parity.
 
 ## Scope and caveats
 
 - **Not yet measured:** a contiguous `f64` dot product (X0 has no floating-point type yet; `dot_i64` is an `i64` substitute), a Python script with dynamic calls, a real model pipeline, NumPy/PyTorch library time, Python setup/call/conversion overhead, and tuned or unchecked C variants. The C here is clang `-O2` with the same checked semantics, not hand-tuned C. Blood was not compared because no working Blood compiler build and equivalent benchmark setup were established for this run.
 - **No supplied library:** none of these workloads calls a supplied library, so library time is zero and the X kernel accounts for the timed work.
-- **Layout:** `[i64]` arrays use contiguous unboxed elements; other arrays use boxed heap elements; C arrays are contiguous `int64_t` arrays. That difference is part of the runtime being measured and is the main cause of the remaining gaps.
+- **Layout:** `[i64]` arrays use contiguous unboxed elements whose header offsets are shared by the LLVM emitter and runtime `_Static_assert`s; other arrays use boxed heap elements; C arrays are contiguous `int64_t` arrays. C's fixed local arrays also let clang eliminate bounds checks, which X's dynamic arrays cannot currently do.
 - **Single machine, single CPU:** Timings come from one pinned logical CPU on one host. Confidence intervals describe this run's variation, not a hardware-independent guarantee.
 - **Cold startup:** The cold start is a first invocation without a purged OS file cache. It is not a power-cycle or cold-cache measurement.
-- **Net times:** Startup subtraction is approximate because startup and kernel are timed in different processes. The process-level medians and ratios are the primary results.
+- **Net times:** Startup subtraction is approximate because startup and kernel are timed in different processes. The process-level medians and ratios are the primary results; net ratios are context.
 - **Memory:** Peak working set measures resident pages, not virtual allocation or total allocator churn. X's runtime retains boxed values and arrays until process exit; parser memory reflects the per-round `pos` allocations.
 - **Reproducibility:** The JSON report records the exact commands, hashes, raw samples, settings, compiler versions, CPU and affinity, and points at the saved assembly. Rerunning on a loaded machine will move timings and intervals; compare configurations on the same machine and under the same affinity.
