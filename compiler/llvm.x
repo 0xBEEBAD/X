@@ -13,10 +13,13 @@ record EmitState(
     rectexts: [str],
     recnames: [str],
     program: CoreProgram,
-    entry_allocas: [str]
+    entry_allocas: [str],
+    param_flags: [i64],
+    param_base: [i64],
+    stack_dests: [i64]
 )
 
-fn new_state(program: CoreProgram) EmitState {
+fn new_state(program: CoreProgram, param_flags: [i64], param_base: [i64]) EmitState {
     return EmitState(
         lines: [],
         globals: [],
@@ -30,7 +33,10 @@ fn new_state(program: CoreProgram) EmitState {
         rectexts: [],
         recnames: [],
         program: program,
-        entry_allocas: []
+        entry_allocas: [],
+        param_flags: param_flags,
+        param_base: param_base,
+        stack_dests: []
     )
 }
 
@@ -42,7 +48,7 @@ fn emit_global(state: EmitState, text: str) void {
     push(state.globals, text + "\n")
 }
 
-fn child_emit_state(state: EmitState) EmitState {
+fn child_emit_state(state: EmitState, stack_dests: [i64]) EmitState {
     return EmitState(
         lines: [],
         globals: state.globals,
@@ -56,7 +62,10 @@ fn child_emit_state(state: EmitState) EmitState {
         rectexts: state.rectexts,
         recnames: state.recnames,
         program: state.program,
-        entry_allocas: []
+        entry_allocas: [],
+        param_flags: state.param_flags,
+        param_base: state.param_base,
+        stack_dests: stack_dests
     )
 }
 
@@ -276,6 +285,420 @@ fn find_core_function(program: CoreProgram, name: str) i64 {
         i = i + 1
     }
     return -1
+}
+
+record StackSummary(flags: [i64], base: [i64])
+
+fn stack_zero_flags(count: i64) [i64] {
+    var flags: [i64] = []
+    var i = 0
+    while i < count {
+        push(flags, 0)
+        i = i + 1
+    }
+    return flags
+}
+
+fn stack_param_base(program: CoreProgram) [i64] {
+    var base: [i64] = []
+    push(base, 0)
+    var i = 0
+    while i < len(program.functions) {
+        push(base, base[i] + len(program.functions[i].params))
+        i = i + 1
+    }
+    return base
+}
+
+fn stack_slot_tainted(slot: i64, taint: [i64]) bool {
+    return slot >= 0 and slot < len(taint) and taint[slot] != 0
+}
+
+fn stack_any_tainted(slots: [i64], taint: [i64]) bool {
+    var i = 0
+    while i < len(slots) {
+        if stack_slot_tainted(slots[i], taint) {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+fn stack_any_field_tainted(fields: [CoreFieldValue], taint: [i64]) bool {
+    var i = 0
+    while i < len(fields) {
+        if stack_slot_tainted(fields[i].value, taint) {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+fn stack_copy_source(op: CoreOp) i64 {
+    return match op {
+        CoreOp.Copy(source) => source,
+        _ => -1
+    }
+}
+
+fn stack_call_arg_escapes(program: CoreProgram, name: str, arguments: [i64], taint: [i64],
+                          flags: [i64], param_base: [i64]) bool {
+    var any_tainted = false
+    var i = 0
+    while i < len(arguments) {
+        if stack_slot_tainted(arguments[i], taint) {
+            any_tainted = true
+        }
+        i = i + 1
+    }
+    if not any_tainted {
+        return false
+    }
+    let callee_index = find_core_function(program, name)
+    if callee_index < 0 {
+        return true
+    }
+    let callee = program.functions[callee_index]
+    if callee.external {
+        return true
+    }
+    i = 0
+    while i < len(arguments) {
+        if stack_slot_tainted(arguments[i], taint) {
+            if i >= len(callee.params) {
+                return true
+            }
+            if not is_i64_array(callee.params[i].ty) {
+                return true
+            }
+            if flags[param_base[callee_index] + i] != 0 {
+                return true
+            }
+        }
+        i = i + 1
+    }
+    return false
+}
+
+fn stack_op_escapes_param(program: CoreProgram, op: CoreOp, taint: [i64],
+                          flags: [i64], param_base: [i64]) bool {
+    return match op {
+        CoreOp.ArrayNew(element, items) => stack_any_tainted(items, taint),
+        CoreOp.ArraySet(array, index, value) => stack_slot_tainted(value, taint),
+        CoreOp.ArrayPush(array, value) => stack_slot_tainted(value, taint),
+        CoreOp.RecordNew(type_name, fields) => stack_any_field_tainted(fields, taint),
+        CoreOp.EnumNew(enum_name, variant_name, payload) => stack_any_tainted(payload, taint),
+        CoreOp.CallUser(name, arguments) =>
+            stack_call_arg_escapes(program, name, arguments, taint, flags, param_base),
+        CoreOp.ForeignI64(name, arguments) =>
+            stack_slot_tainted(name, taint) or stack_slot_tainted(arguments, taint),
+        _ => false
+    }
+}
+
+fn stack_terminator_escapes_param(terminator: CoreTerminator, taint: [i64]) bool {
+    return match terminator {
+        CoreTerminator.ReturnValue(slot) => stack_slot_tainted(slot, taint),
+        _ => false
+    }
+}
+
+fn stack_param_escapes(program: CoreProgram, function_index: i64, param_index: i64,
+                       flags: [i64], param_base: [i64]) bool {
+    let func = program.functions[function_index]
+    let taint = stack_zero_flags(len(func.slots))
+    if param_index < 0 or param_index >= len(taint) {
+        return true
+    }
+    taint[param_index] = 1
+    var changed = true
+    while changed {
+        changed = false
+        var bi = 0
+        while bi < len(func.blocks) {
+            let block = func.blocks[bi]
+            var ii = 0
+            while ii < len(block.instructions) {
+                let instr = block.instructions[ii]
+                let source = stack_copy_source(instr.op)
+                if source >= 0 and source < len(taint) and taint[source] != 0 {
+                    if instr.dest >= 0 and instr.dest < len(taint) and taint[instr.dest] == 0 {
+                        taint[instr.dest] = 1
+                        changed = true
+                    }
+                }
+                ii = ii + 1
+            }
+            bi = bi + 1
+        }
+    }
+    var bj = 0
+    while bj < len(func.blocks) {
+        let block = func.blocks[bj]
+        var ij = 0
+        while ij < len(block.instructions) {
+            let instr = block.instructions[ij]
+            if stack_op_escapes_param(program, instr.op, taint, flags, param_base) {
+                return true
+            }
+            ij = ij + 1
+        }
+        if stack_terminator_escapes_param(block.terminator, taint) {
+            return true
+        }
+        bj = bj + 1
+    }
+    return false
+}
+
+fn compute_stack_summary(program: CoreProgram) StackSummary {
+    let base = stack_param_base(program)
+    let flags = stack_zero_flags(base[len(program.functions)])
+    var changed = true
+    while changed {
+        changed = false
+        var fi = 0
+        while fi < len(program.functions) {
+            let func = program.functions[fi]
+            if not func.external {
+                var p = 0
+                while p < len(func.params) {
+                    if is_i64_array(func.params[p].ty) and flags[base[fi] + p] == 0 {
+                        if stack_param_escapes(program, fi, p, flags, base) {
+                            flags[base[fi] + p] = 1
+                            changed = true
+                        }
+                    }
+                    p = p + 1
+                }
+            }
+            fi = fi + 1
+        }
+    }
+    return StackSummary(flags: flags, base: base)
+}
+
+fn stack_op_is_i64_array_new(op: CoreOp) bool {
+    return match op {
+        CoreOp.ArrayNew(element, items) => c_type_is_int(element),
+        _ => false
+    }
+}
+
+fn stack_slot_in_list(slots: [i64], slot: i64) bool {
+    var i = 0
+    while i < len(slots) {
+        if slots[i] == slot {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+fn stack_field_in_list(fields: [CoreFieldValue], slot: i64) bool {
+    var i = 0
+    while i < len(fields) {
+        if fields[i].value == slot {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+fn stack_op_reads_slot(op: CoreOp, slot: i64) bool {
+    return match op {
+        CoreOp.ConstInt(value) => false,
+        CoreOp.ConstBool(value) => false,
+        CoreOp.ConstStr(text) => false,
+        CoreOp.Copy(source) => source == slot,
+        CoreOp.NegInt(operand) => operand == slot,
+        CoreOp.NotBool(operand) => operand == slot,
+        CoreOp.AddInt(left, right) => left == slot or right == slot,
+        CoreOp.SubInt(left, right) => left == slot or right == slot,
+        CoreOp.MulInt(left, right) => left == slot or right == slot,
+        CoreOp.DivInt(left, right) => left == slot or right == slot,
+        CoreOp.ModInt(left, right) => left == slot or right == slot,
+        CoreOp.AddStr(left, right) => left == slot or right == slot,
+        CoreOp.LtInt(left, right) => left == slot or right == slot,
+        CoreOp.LeInt(left, right) => left == slot or right == slot,
+        CoreOp.GtInt(left, right) => left == slot or right == slot,
+        CoreOp.GeInt(left, right) => left == slot or right == slot,
+        CoreOp.Eq(left, right) => left == slot or right == slot,
+        CoreOp.Ne(left, right) => left == slot or right == slot,
+        CoreOp.ArrayNew(element, items) => stack_slot_in_list(items, slot),
+        CoreOp.ArrayIndex(array, index) => array == slot or index == slot,
+        CoreOp.CheckIndex(array, index) => array == slot or index == slot,
+        CoreOp.ArraySet(array, index, value) => array == slot or index == slot or value == slot,
+        CoreOp.ArrayPush(array, value) => array == slot or value == slot,
+        CoreOp.Len(source) => source == slot,
+        CoreOp.RecordNew(type_name, fields) => stack_field_in_list(fields, slot),
+        CoreOp.FieldGet(base, field_name) => base == slot,
+        CoreOp.EnumNew(enum_name, variant_name, payload) => stack_slot_in_list(payload, slot),
+        CoreOp.IsVariant(value, variant_name) => value == slot,
+        CoreOp.GetPayload(value, variant_name, index) => value == slot,
+        CoreOp.CallUser(name, arguments) => stack_slot_in_list(arguments, slot),
+        CoreOp.Print(value) => value == slot,
+        CoreOp.CharAt(text, index) => text == slot or index == slot,
+        CoreOp.Substring(text, start, end) => text == slot or start == slot or end == slot,
+        CoreOp.Ord(text) => text == slot,
+        CoreOp.Chr(point) => point == slot,
+        CoreOp.Utf8Len(text) => text == slot,
+        CoreOp.IntToStr(source) => source == slot,
+        CoreOp.FileExists(path) => path == slot,
+        CoreOp.ReadFile(path) => path == slot,
+        CoreOp.WriteFile(path, content) => path == slot or content == slot,
+        CoreOp.Argc => false,
+        CoreOp.Arg(index) => index == slot,
+        CoreOp.Require(condition, name) => condition == slot,
+        CoreOp.ForeignI64(name, arguments) => name == slot or arguments == slot
+    }
+}
+
+fn stack_call_arg_stable(program: CoreProgram, name: str, arg_index: i64,
+                         flags: [i64], param_base: [i64]) bool {
+    let callee_index = find_core_function(program, name)
+    if callee_index < 0 {
+        return false
+    }
+    let callee = program.functions[callee_index]
+    if callee.external or arg_index < 0 or arg_index >= len(callee.params) {
+        return false
+    }
+    if not is_i64_array(callee.params[arg_index].ty) {
+        return false
+    }
+    return flags[param_base[callee_index] + arg_index] == 0
+}
+
+fn stack_call_slot_escapes(program: CoreProgram, name: str, arguments: [i64], slot: i64,
+                           flags: [i64], param_base: [i64]) bool {
+    var i = 0
+    while i < len(arguments) {
+        if arguments[i] == slot and not stack_call_arg_stable(program, name, i, flags, param_base) {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+fn stack_op_slot_escapes(program: CoreProgram, op: CoreOp, slot: i64,
+                         flags: [i64], param_base: [i64]) bool {
+    return match op {
+        CoreOp.Eq(left, right) => false,
+        CoreOp.Ne(left, right) => false,
+        CoreOp.ArrayIndex(array, index) => index == slot,
+        CoreOp.CheckIndex(array, index) => index == slot,
+        CoreOp.ArraySet(array, index, value) => index == slot or value == slot,
+        CoreOp.ArrayPush(array, value) => value == slot,
+        CoreOp.Len(source) => false,
+        CoreOp.Print(value) => false,
+        CoreOp.CallUser(name, arguments) =>
+            stack_call_slot_escapes(program, name, arguments, slot, flags, param_base),
+        CoreOp.Copy(source) => source == slot,
+        CoreOp.ArrayNew(element, items) => stack_slot_in_list(items, slot),
+        CoreOp.RecordNew(type_name, fields) => stack_field_in_list(fields, slot),
+        CoreOp.EnumNew(enum_name, variant_name, payload) => stack_slot_in_list(payload, slot),
+        CoreOp.ForeignI64(name, arguments) => name == slot or arguments == slot,
+        _ => true
+    }
+}
+
+fn stack_terminator_uses_slot(terminator: CoreTerminator, slot: i64) bool {
+    return match terminator {
+        CoreTerminator.ReturnValue(value) => value == slot,
+        CoreTerminator.Branch(condition, then_label, else_label) => condition == slot,
+        _ => false
+    }
+}
+
+fn stack_literal_is_safe(program: CoreProgram, func: CoreFunction, dest: i64,
+                         flags: [i64], param_base: [i64]) bool {
+    var binding = -1
+    var dest_writes = 0
+    var bi = 0
+    while bi < len(func.blocks) {
+        let block = func.blocks[bi]
+        var ii = 0
+        while ii < len(block.instructions) {
+            let instr = block.instructions[ii]
+            if instr.dest == dest {
+                dest_writes = dest_writes + 1
+            }
+            if stack_op_reads_slot(instr.op, dest) {
+                if binding != -1 {
+                    return false
+                }
+                if stack_copy_source(instr.op) != dest {
+                    return false
+                }
+                if instr.dest < len(func.params) or instr.dest >= len(func.slots) {
+                    return false
+                }
+                binding = instr.dest
+            }
+            ii = ii + 1
+        }
+        bi = bi + 1
+    }
+    if dest_writes != 1 or binding < 0 {
+        return false
+    }
+    if not is_i64_array(slot_type(func, binding)) {
+        return false
+    }
+    var binding_writes = 0
+    var bj = 0
+    while bj < len(func.blocks) {
+        let block = func.blocks[bj]
+        var ij = 0
+        while ij < len(block.instructions) {
+            let instr = block.instructions[ij]
+            if instr.dest == binding {
+                binding_writes = binding_writes + 1
+            }
+            if stack_op_reads_slot(instr.op, binding) {
+                if stack_op_slot_escapes(program, instr.op, binding, flags, param_base) {
+                    return false
+                }
+            }
+            ij = ij + 1
+        }
+        if stack_terminator_uses_slot(block.terminator, binding)
+            or stack_terminator_uses_slot(block.terminator, dest) {
+            return false
+        }
+        bj = bj + 1
+    }
+    if binding_writes != 1 {
+        return false
+    }
+    return true
+}
+
+fn compute_stack_dests(program: CoreProgram, func: CoreFunction,
+                       flags: [i64], param_base: [i64]) [i64] {
+    let dests: [i64] = []
+    var bi = 0
+    while bi < len(func.blocks) {
+        let block = func.blocks[bi]
+        var ii = 0
+        while ii < len(block.instructions) {
+            let instr = block.instructions[ii]
+            if stack_op_is_i64_array_new(instr.op) {
+                if stack_literal_is_safe(program, func, instr.dest, flags, param_base) {
+                    push(dests, instr.dest)
+                }
+            }
+            ii = ii + 1
+        }
+        bi = bi + 1
+    }
+    return dests
 }
 
 fn c_layout_record(decl: CoreRecordDecl) bool {
@@ -689,9 +1112,47 @@ fn emit_equality(state: EmitState, func: CoreFunction, instr: CoreInstr, left: i
     emit_store_raw(state, CoreType.BoolType, instr.dest, value)
 }
 
+fn emit_stack_i64_array_new(state: EmitState, func: CoreFunction, instr: CoreInstr,
+                            items: [i64]) void {
+    let count = len(items)
+    var cap = 4
+    if count > 4 {
+        cap = count
+    }
+    let buffer = emit_entry_alloca(state, "[" + int_to_str(5 + cap) + " x i64]")
+    // These header offsets and the tag match XValue/XIntArray in runtime/xrt.c,
+    // which asserts them. Items start at word 5, right after the 40-byte header.
+    let items_head = next_temp(state)
+    emit_line(state, "  " + items_head + " = getelementptr i8, ptr " + buffer + ", i64 8")
+    let items_ptr = next_temp(state)
+    emit_line(state, "  " + items_ptr + " = getelementptr i64, ptr " + buffer + ", i64 5")
+    let len_head = next_temp(state)
+    emit_line(state, "  " + len_head + " = getelementptr i8, ptr " + buffer + ", i64 16")
+    let cap_head = next_temp(state)
+    emit_line(state, "  " + cap_head + " = getelementptr i8, ptr " + buffer + ", i64 24")
+    emit_line(state, "  store i32 6, ptr " + buffer)
+    emit_line(state, "  store ptr " + items_ptr + ", ptr " + items_head)
+    emit_line(state, "  store i64 " + int_to_str(count) + ", ptr " + len_head)
+    emit_line(state, "  store i64 " + int_to_str(cap) + ", ptr " + cap_head)
+    var i = 0
+    while i < count {
+        let raw = emit_load(state, CoreType.IntType, items[i])
+        let cell = next_temp(state)
+        emit_line(state, "  " + cell + " = getelementptr i64, ptr " + buffer + ", i64 "
+                          + int_to_str(5 + i))
+        emit_line(state, "  store i64 " + raw + ", ptr " + cell)
+        i = i + 1
+    }
+    emit_store_raw(state, slot_type(func, instr.dest), instr.dest, buffer)
+}
+
 fn emit_array_new(state: EmitState, func: CoreFunction, instr: CoreInstr,
                   element: CoreType, items: [i64]) void {
     let count = len(items)
+    if c_type_is_int(element) and stack_slot_in_list(state.stack_dests, instr.dest) {
+        emit_stack_i64_array_new(state, func, instr, items)
+        return
+    }
     let args: [str] = []
     push(args, "i64 " + int_to_str(count))
     if count == 0 {
@@ -735,7 +1196,7 @@ fn emit_i64_array_length(state: EmitState, array: str) str {
     let length_ptr = next_temp(state)
     emit_line(state, "  " + length_ptr + " = getelementptr i8, ptr " + array + ", i64 16")
     let length = next_temp(state)
-    emit_line(state, "  " + length + " = load i64, ptr " + length_ptr)
+    emit_line(state, "  " + length + " = load i64, ptr " + length_ptr + ", !range !0")
     return length
 }
 
@@ -749,12 +1210,10 @@ fn emit_i64_array_items(state: EmitState, array: str) str {
 
 fn emit_i64_array_bounds(state: EmitState, array: str, offset: str, origin: CoreOrigin) void {
     let length = emit_i64_array_length(state, array)
-    let below = next_temp(state)
-    emit_line(state, "  " + below + " = icmp slt i64 " + offset + ", 0")
-    let above = next_temp(state)
-    emit_line(state, "  " + above + " = icmp sge i64 " + offset + ", " + length)
     let bad = next_temp(state)
-    emit_line(state, "  " + bad + " = or i1 " + below + ", " + above)
+    // The length load carries !range !0 (non-negative), so one unsigned
+    // compare rejects both negative indices and indices at or past the end.
+    emit_line(state, "  " + bad + " = icmp uge i64 " + offset + ", " + length)
     guard_fail_if_true(state, bad, origin, "X-INDEX-BOUNDS", "array index is out of range")
 }
 
@@ -1238,13 +1697,20 @@ fn emit_block(state: EmitState, func: CoreFunction, block: CoreBlock) void {
 }
 
 fn emit_function(state: EmitState, func: CoreFunction) void {
-    let body = child_emit_state(state)
+    var instruction_count = 0
+    var count_index = 0
+    while count_index < len(func.blocks) {
+        instruction_count = instruction_count + len(func.blocks[count_index].instructions)
+        count_index = count_index + 1
+    }
+    let stack_dests = compute_stack_dests(state.program, func, state.param_flags, state.param_base)
+    let body = child_emit_state(state, stack_dests)
     var block_index = 0
     while block_index < len(func.blocks) {
         emit_block(body, func, func.blocks[block_index])
         block_index = block_index + 1
     }
-    var signature = "define " + type_return(func.return_type) + " @" + mangle_function(func.name) + "("
+    var signature = "define internal " + type_return(func.return_type) + " @" + mangle_function(func.name) + "("
     var i = 0
     while i < len(func.params) {
         if i > 0 {
@@ -1253,7 +1719,13 @@ fn emit_function(state: EmitState, func: CoreFunction) void {
         signature = signature + type_repr(func.params[i].ty) + " %p" + int_to_str(i)
         i = i + 1
     }
-    signature = signature + ") {"
+    // Small functions are cheap to inline and their call overhead is visible
+    // in checked array loops; larger functions stay under LLVM's cost model.
+    if instruction_count <= 32 {
+        signature = signature + ") alwaysinline {"
+    } else {
+        signature = signature + ") {"
+    }
     emit_line(state, signature)
     emit_line(state, "entry:")
     i = 0
@@ -1583,7 +2055,8 @@ fn emit_declarations(state: EmitState) void {
 }
 
 pub fn emit_llvm(program: CoreProgram) str {
-    let state = new_state(program)
+    let summary = compute_stack_summary(program)
+    let state = new_state(program, summary.flags, summary.base)
     emit_declarations(state)
     emit_c_struct_types(state)
     var i = 0
@@ -1605,5 +2078,5 @@ pub fn emit_llvm(program: CoreProgram) str {
     emit_main_wrapper(state, program)
     let body = concat_parts(state.lines, 0, len(state.lines))
     let globals = concat_parts(state.globals, 0, len(state.globals))
-    return body + globals
+    return body + globals + "!0 = !{i64 0, i64 -9223372036854775808}\n"
 }

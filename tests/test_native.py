@@ -673,6 +673,294 @@ fn main() i64 {
             self.assertEqual((native["returncode"], native["stdout"], native["stderr"]),
                              (0, expected, ""), opt)
 
+    def test_stack_allocated_i64_array_literals_preserve_semantics(self) -> None:
+        source = r'''record Box(items: [i64])
+enum Bag { Of([i64]) }
+
+fn make_literal() [i64] {
+    return [10, 20, 30]
+}
+
+fn set_at(items: [i64], index: i64, value: i64) void {
+    items[index] = value
+}
+
+fn read_at(items: [i64], index: i64) i64 {
+    return items[index]
+}
+
+fn raise_first(items: [i64]) void {
+    items[0] = items[0] + 5
+}
+
+fn recursive_mix(n: i64) i64 {
+    let local = [n, n + 1]
+    if n == 0 {
+        return local[0] + local[1]
+    }
+    let below = recursive_mix(n - 1)
+    local[0] = local[0] + below
+    return local[0] + local[1]
+}
+
+fn recursive_trail(n: i64, trail: [[i64]]) i64 {
+    let local = [n * 10, n * 10 + 1]
+    push(trail, local)
+    if n == 0 {
+        return local[1]
+    }
+    let deeper = recursive_trail(n - 1, trail)
+    local[0] = local[0] + deeper
+    return local[0] + local[1]
+}
+
+fn recursive_chain(n: i64) [i64] {
+    let local = [n, n + 1]
+    if n == 0 {
+        return local
+    }
+    let below = recursive_chain(n - 1)
+    local[0] = local[0] + below[0]
+    return local
+}
+
+fn main() i64 {
+    // Returned literals are fresh per call and remain usable after return.
+    var made = make_literal()
+    made[0] = 11
+    push(made, 40)
+    print(made)
+    print(make_literal())
+    let fresh = make_literal()
+    let untouched = make_literal()
+    fresh[1] = 99
+    print(fresh)
+    print(untouched)
+
+    // Literals stored in records, enum payloads and nested arrays survive the loop.
+    var box = Box(items: [0])
+    var first_box = Box(items: [0])
+    var bag = Bag.Of([0])
+    var first_bag = Bag.Of([0])
+    var grid: [[i64]] = [[0]]
+    var first_grid: [[i64]] = [[0]]
+    var i = 0
+    while i < 3 {
+        let local = [i * 10, i * 10 + 1]
+        box = Box(items: local)
+        bag = Bag.Of([i * 100, i * 100 + 1])
+        grid = [[i, i + 1], [i + 2, i + 3]]
+        if i == 0 {
+            first_box = Box(items: local)
+            first_bag = Bag.Of([i * 100, i * 100 + 1])
+            first_grid = [[i, i + 1], [i + 2, i + 3]]
+        }
+        i = i + 1
+    }
+    print(box)
+    print(box.items)
+    box.items[0] = 77
+    print(box.items)
+    print(first_box.items)
+    print(match bag { Bag.Of(items) => items })
+    let bag_items = match bag { Bag.Of(items) => items }
+    bag_items[1] = 88
+    print(match bag { Bag.Of(items) => items })
+    print(match first_bag { Bag.Of(items) => items })
+    print(grid)
+    grid[0][0] = 55
+    print(grid)
+    print(grid == [[55, 3], [4, 5]])
+    print(first_grid)
+
+    // Aliases created in a loop keep the iteration where they were assigned.
+    var saved: [i64] = [0]
+    var later: [i64] = [0]
+    i = 0
+    while i < 3 {
+        let pos = [i, i + 1]
+        if i == 1 {
+            saved = pos
+        }
+        if i == 2 {
+            later = pos
+        }
+        i = i + 1
+    }
+    saved[1] = 99
+    print(saved)
+    print(later)
+    print(saved == later)
+
+    var kept: [[i64]] = []
+    i = 0
+    while i < 3 {
+        push(kept, [i * 2, i * 2 + 1])
+        i = i + 1
+    }
+    print(kept)
+
+    // push grows literals past four elements; aliases observe the mutation.
+    var grown = [1, 2, 3]
+    push(grown, 4)
+    push(grown, 5)
+    push(grown, 6)
+    print(grown)
+    print(len(grown))
+
+    var long_grown = [10, 20, 30, 40, 50]
+    push(long_grown, 60)
+    push(long_grown, 70)
+    print(long_grown)
+    print(len(long_grown))
+
+    var small = [1, 2, 3]
+    let small_alias = small
+    push(small, 4)
+    push(small, 5)
+    small[2] = 33
+    print(small)
+    print(small_alias)
+    print(small == small_alias)
+
+    var wide = [10, 20, 30, 40, 50]
+    let wide_alias = wide
+    push(wide, 60)
+    push(wide, 70)
+    wide[4] = 55
+    print(wide)
+    print(wide_alias)
+    print(len(wide))
+    print(wide == wide_alias)
+
+    // Mutation through functions that only index and set arrays.
+    var target = [1, 2, 3]
+    let target_alias = target
+    set_at(target, 1, 42)
+    raise_first(target)
+    print(target)
+    print(target_alias)
+    print(read_at(target_alias, 1))
+    print(target == [6, 42, 3])
+
+    // Each recursive call keeps its own literal storage.
+    print(recursive_mix(0))
+    print(recursive_mix(3))
+    var trail: [[i64]] = []
+    print(recursive_trail(3, trail))
+    print(trail)
+    print(recursive_chain(3))
+    print(recursive_chain(1))
+
+    // len, print and equality on stack-eligible literals.
+    var counted = [1, 2, 3]
+    print(counted)
+    print(len(counted))
+    print(counted == [1, 2, 3])
+    print(counted != [1, 2, 4])
+    let other_counted = [1, 2, 3]
+    print(counted == other_counted)
+    print([1, 2, 3])
+    print(len([1, 2, 3]))
+    print(len([7, 8, 9, 10, 11]))
+    print([1, 2, 3] == [1, 2, 3])
+    print([1, 2, 3] != [1, 2, 3])
+    print([1, 2] == [1, 2, 3])
+    print([1, 2, 3] == [1, 2, 4])
+    let empty_one: [i64] = []
+    let empty_two: [i64] = []
+    print(empty_one == empty_two)
+    print(empty_one == [1])
+
+    // Conditional assignment keeps outer values from earlier iterations.
+    var even: [i64] = [0]
+    var odd: [i64] = [0]
+    i = 0
+    while i < 5 {
+        let candidate = [i * 10, i * 10 + 1]
+        if i % 2 == 0 {
+            even = candidate
+        } else {
+            odd = [i * 100]
+        }
+        i = i + 1
+    }
+    print(even)
+    print(odd)
+    even[0] = 400
+    print(even)
+    print(odd)
+    return 0
+}
+'''
+        expected = (
+            "[11, 20, 30, 40]\n"
+            "[10, 20, 30]\n"
+            "[10, 99, 30]\n"
+            "[10, 20, 30]\n"
+            "Box { items: [20, 21] }\n"
+            "[20, 21]\n"
+            "[77, 21]\n"
+            "[0, 1]\n"
+            "[200, 201]\n"
+            "[200, 88]\n"
+            "[0, 1]\n"
+            "[[2, 3], [4, 5]]\n"
+            "[[55, 3], [4, 5]]\n"
+            "true\n"
+            "[[0, 1], [2, 3]]\n"
+            "[1, 99]\n"
+            "[2, 3]\n"
+            "false\n"
+            "[[0, 1], [2, 3], [4, 5]]\n"
+            "[1, 2, 3, 4, 5, 6]\n"
+            "6\n"
+            "[10, 20, 30, 40, 50, 60, 70]\n"
+            "7\n"
+            "[1, 2, 33, 4, 5]\n"
+            "[1, 2, 33, 4, 5]\n"
+            "true\n"
+            "[10, 20, 30, 40, 55, 60, 70]\n"
+            "[10, 20, 30, 40, 55, 60, 70]\n"
+            "7\n"
+            "true\n"
+            "[6, 42, 3]\n"
+            "[6, 42, 3]\n"
+            "42\n"
+            "true\n"
+            "1\n"
+            "16\n"
+            "124\n"
+            "[[93, 31], [42, 21], [11, 11], [0, 1]]\n"
+            "[6, 4]\n"
+            "[1, 2]\n"
+            "[1, 2, 3]\n"
+            "3\n"
+            "true\n"
+            "true\n"
+            "true\n"
+            "[1, 2, 3]\n"
+            "3\n"
+            "5\n"
+            "true\n"
+            "false\n"
+            "false\n"
+            "false\n"
+            "true\n"
+            "false\n"
+            "[40, 41]\n"
+            "[300]\n"
+            "[400, 41]\n"
+            "[300]\n"
+        )
+        result = self.run_case({"main.x": source})
+        self.assertEqual(result["reference"]["kind"], "ok")
+        self.assertEqual(result["reference"]["output"], expected)
+        for opt in ("0", "2"):
+            native = result["native"][opt]
+            self.assertEqual((native["returncode"], native["stdout"], native["stderr"]),
+                             (0, expected, ""), opt)
+
     def test_strings_files_and_arguments(self) -> None:
         result = self.run_case({"main.x": STRINGS_IO_ARGS}, args=("alpha", "beta"))
         self.assertEqual(result["reference"]["kind"], "ok")

@@ -5,32 +5,11 @@
 	.globl	@feat.00
 @feat.00 = 0
 	.file	"hello.ll"
-	.def	x_fn_main;
-	.scl	2;
-	.type	32;
-	.endef
-	.text
-	.globl	x_fn_main                       # -- Begin function x_fn_main
-	.p2align	4
-x_fn_main:                              # @x_fn_main
-.seh_proc x_fn_main
-# %bb.0:                                # %entry
-	subq	$40, %rsp
-	.seh_stackalloc 40
-	.seh_endprologue
-	movl	$42, %ecx
-	callq	x_print_i64
-	xorl	%eax, %eax
-	.seh_startepilogue
-	addq	$40, %rsp
-	.seh_endepilogue
-	retq
-	.seh_endproc
-                                        # -- End function
 	.def	main;
 	.scl	2;
 	.type	32;
 	.endef
+	.text
 	.globl	main                            # -- Begin function main
 	.p2align	4
 main:                                   # @main

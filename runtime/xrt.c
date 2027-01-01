@@ -70,8 +70,11 @@ struct XValue {
 
 /* compiler/llvm.x reads these fields directly for unboxed [i64] arrays. */
 _Static_assert(offsetof(XValue, u) == 8, "LLVM emitter expects the XValue union at offset 8");
+_Static_assert(sizeof(XValue) == 40, "LLVM emitter expects a 40-byte stack array header");
 _Static_assert(offsetof(XIntArray, items) == 0, "LLVM emitter expects items at offset 0 of XIntArray");
 _Static_assert(offsetof(XIntArray, len) == 8, "LLVM emitter expects len at offset 8 of XIntArray");
+_Static_assert(offsetof(XIntArray, cap) == 16, "LLVM emitter expects cap at union offset 16");
+_Static_assert(XV_I64_ARRAY == 6, "LLVM emitter expects the XV_I64_ARRAY tag value");
 
 static XValue** g_args = NULL;
 static int64_t g_argc = 0;
