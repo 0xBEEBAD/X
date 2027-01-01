@@ -34,7 +34,9 @@ def run(command: list[str], cwd: Path = ROOT) -> subprocess.CompletedProcess[str
 
 def build(source: Path, output: Path, opt: str = "2", ir_copy: Path | None = None,
           asm_copy: Path | None = None, clang: Path | None = None,
-          core_copy: Path | None = None) -> int:
+          core_copy: Path | None = None, header_copy: Path | None = None,
+          link_objects: list[Path] | None = None, shared: bool = False,
+          import_lib: Path | None = None) -> int:
     source = source.resolve()
     output = output.resolve()
     compiler = clang or find_clang()
@@ -42,10 +44,13 @@ def build(source: Path, output: Path, opt: str = "2", ir_copy: Path | None = Non
         folder = Path(temporary)
         ir_path = folder / "program.ll"
         core_path = folder / "program.core"
+        header_path = folder / "program.h"
         emit_command = [sys.executable, "-X", "utf8", "-B", "-m", "bootstrap.s0",
                         "compiler/emit.x", str(source), str(ir_path)]
-        if core_copy is not None:
-            emit_command.append(str(core_path))
+        if core_copy is not None or header_copy is not None:
+            emit_command.append(str(core_path) if core_copy is not None else "")
+        if header_copy is not None:
+            emit_command.append(str(header_path))
         emitted = run(emit_command)
         if emitted.returncode != 0:
             sys.stderr.write(emitted.stdout)
@@ -60,6 +65,12 @@ def build(source: Path, output: Path, opt: str = "2", ir_copy: Path | None = Non
         if core_copy is not None:
             core_copy.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(core_path, core_copy)
+        if header_copy is not None:
+            if not header_path.is_file():
+                sys.stderr.write("emit.x did not write the C header\n")
+                return 1
+            header_copy.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(header_path, header_copy)
         runtime_object = folder / "xrt.obj"
         built_runtime = run([str(compiler), "-std=c11", f"-O{opt}", "-c",
                              str(ROOT / "runtime" / "xrt.c"), "-o", str(runtime_object)])
@@ -81,7 +92,17 @@ def build(source: Path, output: Path, opt: str = "2", ir_copy: Path | None = Non
                 sys.stderr.write(assembled.stderr)
                 return 1
         output.parent.mkdir(parents=True, exist_ok=True)
-        linked = run([str(compiler), "-o", str(output), str(program_object), str(runtime_object)])
+        link_inputs = [str(program_object), str(runtime_object)]
+        for extra in link_objects or []:
+            link_inputs.append(str(extra))
+        if shared:
+            library = import_lib if import_lib is not None else output.with_suffix(".lib")
+            library.parent.mkdir(parents=True, exist_ok=True)
+            link_command = [str(compiler), "-shared", "-o", str(output), *link_inputs,
+                            "-Wl,/Brepro", "-Wl,/implib:" + str(library)]
+        else:
+            link_command = [str(compiler), "-o", str(output), *link_inputs]
+        linked = run(link_command)
         if linked.returncode != 0:
             sys.stderr.write(linked.stdout)
             sys.stderr.write(linked.stderr)
@@ -98,6 +119,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--emit-llvm", type=Path, help="also save the textual LLVM IR")
     parser.add_argument("--emit-core", type=Path, help="also save the verified Core S-expression")
     parser.add_argument("--emit-asm", type=Path, help="also save generated x86-64 assembly")
+    parser.add_argument("--emit-header", type=Path, help="also save the generated C header")
+    parser.add_argument("--link-object", type=Path, action="append", default=[],
+                        help="link an additional object file (may be repeated)")
+    parser.add_argument("--shared", action="store_true", help="build a DLL with dllexport symbols")
+    parser.add_argument("--import-lib", type=Path, help="import library path for a shared build")
     arguments = parser.parse_args(argv)
     try:
         clang = find_clang()
@@ -105,7 +131,8 @@ def main(argv: list[str] | None = None) -> int:
         print(error, file=sys.stderr)
         return 2
     return build(arguments.source, arguments.output, arguments.opt, arguments.emit_llvm,
-                 arguments.emit_asm, clang, arguments.emit_core)
+                 arguments.emit_asm, clang, arguments.emit_core, arguments.emit_header,
+                 arguments.link_object, arguments.shared, arguments.import_lib)
 
 
 if __name__ == "__main__":

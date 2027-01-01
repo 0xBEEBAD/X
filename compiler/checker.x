@@ -168,7 +168,7 @@ fn empty_enum_decl() EnumDeclNode {
 }
 
 fn empty_function_node() FunctionNode {
-    return FunctionNode(name: "", params: [], return_type: "void", conditions: [], body: BlockNode(statements: [], span: zero_span()), span: zero_span(), public: false)
+    return FunctionNode(name: "", params: [], return_type: "void", conditions: [], body: BlockNode(statements: [], span: zero_span()), span: zero_span(), public: false, exported: false, external: false)
 }
 
 fn empty_variant_decl() VariantDeclNode {
@@ -238,7 +238,7 @@ fn known_type(state: CheckState, ty: str) bool {
 
 fn builtin_names() [str] {
     return ["len", "char_at", "substring", "ord", "chr", "utf8_len", "int_to_str",
-            "file_exists", "read_file", "write_file", "argc", "arg", "print", "push"]
+            "file_exists", "read_file", "write_file", "argc", "arg", "print", "push", "foreign_i64"]
 }
 
 fn builtin_sigs() [BuiltinSig] {
@@ -253,8 +253,90 @@ fn builtin_sigs() [BuiltinSig] {
         BuiltinSig(name: "read_file", params: ["str"], result: "str"),
         BuiltinSig(name: "write_file", params: ["str", "str"], result: "void"),
         BuiltinSig(name: "argc", params: [], result: "i64"),
-        BuiltinSig(name: "arg", params: ["i64"], result: "str")
+        BuiltinSig(name: "arg", params: ["i64"], result: "str"),
+        BuiltinSig(name: "foreign_i64", params: ["str", "[i64]"], result: "i64")
     ]
+}
+
+fn has_dot(text: str) bool {
+    var i = 0
+    while i < len(text) {
+        if char_at(text, i) == "." {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+fn c_export_value_type(state: CheckState, ty: str) bool {
+    if ty == "i64" or ty == "bool" {
+        return true
+    }
+    if has_dot(ty) or not has_record(state, ty) {
+        return false
+    }
+    let decl = record_decl_of(state, ty)
+    var has_int = false
+    var i = 0
+    while i < len(decl.fields) {
+        let field_ty = decl.fields[i].ty
+        if field_ty == "i64" {
+            has_int = true
+        } else if field_ty != "bool" {
+            return false
+        }
+        i = i + 1
+    }
+    return has_int
+}
+
+fn check_c_abi(state: CheckState) void {
+    let program = state.program
+    var i = 0
+    while i < len(program.functions) {
+        let func = program.functions[i]
+        if func.exported and func.external {
+            fail(state, "X-TYPE-CABI", "function " + func.name + " cannot be both exported and external", func.span)
+            return
+        }
+        if (func.exported or func.external) and func.name == "main" {
+            fail(state, "X-TYPE-CABI", "main cannot be a C ABI function", func.span)
+            return
+        }
+        if func.external {
+            var j = 0
+            while j < len(func.params) {
+                let param = func.params[j]
+                if param.ty != "i64" {
+                    fail(state, "X-TYPE-CABI", "C extern parameter " + param.name + " must be i64, found " + param.ty,
+                         param.span)
+                    return
+                }
+                j = j + 1
+            }
+            if func.return_type != "i64" {
+                fail(state, "X-TYPE-CABI", "C extern return type must be i64, found " + func.return_type, func.span)
+                return
+            }
+        } else if func.exported {
+            var j = 0
+            while j < len(func.params) {
+                let param = func.params[j]
+                if not c_export_value_type(state, param.ty) {
+                    fail(state, "X-TYPE-CABI",
+                         "C export parameter " + param.name + " has unsupported type " + param.ty, param.span)
+                    return
+                }
+                j = j + 1
+            }
+            if func.return_type != "void" and not c_export_value_type(state, func.return_type) {
+                fail(state, "X-TYPE-CABI", "C export return type " + func.return_type + " is not supported", func.span)
+                return
+            }
+        }
+        i = i + 1
+    }
 }
 
 fn lookup_builtin(name: str) BuiltinLookup {
@@ -1126,6 +1208,9 @@ fn check_block(state: CheckState, env: Env, block: BlockNode, return_type: str) 
 }
 
 fn check_function(state: CheckState, func: FunctionNode) void {
+    if func.external {
+        return
+    }
     let env = make_param_env(func.params)
     var i = 0
     while i < len(func.conditions) {
@@ -1277,6 +1362,10 @@ fn check_program(state: CheckState) void {
     }
     if len(main_fn.params) > 0 or (main_fn.return_type != "i64" and main_fn.return_type != "void") {
         fail(state, "X-TYPE-MAIN", "main must take no parameters and return i64 or void", main_fn.span)
+        return
+    }
+    check_c_abi(state)
+    if has_error(state) {
         return
     }
     i = 0

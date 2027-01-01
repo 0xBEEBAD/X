@@ -9,6 +9,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
 
 typedef struct XValue XValue;
 
@@ -698,6 +700,71 @@ void x_print_value(XValue* value) {
     write_value(stdout, value);
     fputc('\n', stdout);
     fflush(stdout);
+}
+
+static int64_t x_foreign_invoke(FARPROC proc, int64_t count, const int64_t* values) {
+    switch (count) {
+    case 0: return ((int64_t (*)(void))proc)();
+    case 1: return ((int64_t (*)(int64_t))proc)(values[0]);
+    case 2: return ((int64_t (*)(int64_t, int64_t))proc)(values[0], values[1]);
+    case 3: return ((int64_t (*)(int64_t, int64_t, int64_t))proc)(values[0], values[1], values[2]);
+    case 4: return ((int64_t (*)(int64_t, int64_t, int64_t, int64_t))proc)(
+                     values[0], values[1], values[2], values[3]);
+    case 5: return ((int64_t (*)(int64_t, int64_t, int64_t, int64_t, int64_t))proc)(
+                     values[0], values[1], values[2], values[3], values[4]);
+    case 6: return ((int64_t (*)(int64_t, int64_t, int64_t, int64_t, int64_t, int64_t))proc)(
+                     values[0], values[1], values[2], values[3], values[4], values[5]);
+    case 7: return ((int64_t (*)(int64_t, int64_t, int64_t, int64_t, int64_t, int64_t, int64_t))proc)(
+                     values[0], values[1], values[2], values[3], values[4], values[5], values[6]);
+    case 8: return ((int64_t (*)(int64_t, int64_t, int64_t, int64_t, int64_t, int64_t, int64_t, int64_t))proc)(
+                     values[0], values[1], values[2], values[3], values[4], values[5], values[6], values[7]);
+    default: return 0;
+    }
+}
+
+int64_t x_foreign_i64(XValue* name_value, XValue* args_value, int64_t line, int64_t col, const char* source) {
+    const char* library_path;
+    const char* name;
+    char* name_buf;
+    int64_t name_len;
+    HMODULE library;
+    FARPROC proc;
+    int64_t count;
+    int64_t values[8];
+    int64_t i;
+    require_string(name_value, "x_foreign_i64");
+    require_array(args_value, "x_foreign_i64");
+    name = name_value->u.str.bytes;
+    name_len = name_value->u.str.len;
+    name_buf = xmalloc((size_t)name_len + 1);
+    if (name_len > 0) memcpy(name_buf, name, (size_t)name_len);
+    name_buf[(size_t)name_len] = '\0';
+    count = args_value->u.array.len;
+    if (count > 8) {
+        x_fault("X-FOREIGN-CALL", "foreign function has too many arguments", line, col, source);
+    }
+    library_path = getenv("X_FOREIGN_LIB");
+    if (library_path == NULL || library_path[0] == '\0') {
+        x_fault("X-FOREIGN-CALL", "foreign library is not configured", line, col, source);
+    }
+    library = LoadLibraryA(library_path);
+    if (library == NULL) {
+        x_fault("X-FOREIGN-CALL", "cannot load foreign library", line, col, source);
+    }
+    proc = GetProcAddress(library, name_buf);
+    if (proc == NULL) {
+        char message[512];
+        snprintf(message, sizeof(message), "cannot find foreign helper %s", name_buf);
+        x_fault("X-FOREIGN-CALL", message, line, col, source);
+    }
+    for (i = 0; i < count; i++) {
+        XValue* item = args_value->u.array.items[i];
+        if (item == NULL || item->tag != XV_INT) {
+            internal_fail("x_foreign_i64 expected integer arguments");
+        }
+        values[i] = item->u.i;
+    }
+    return x_foreign_invoke(proc, count, values);
 }
 
 void x_fault(const char* code, const char* message, int64_t line, int64_t col, const char* source) {

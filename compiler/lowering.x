@@ -279,7 +279,7 @@ fn is_builtin_name(name: str) bool {
     return name == "print" or name == "len" or name == "push" or name == "char_at"
         or name == "substring" or name == "ord" or name == "chr" or name == "utf8_len"
         or name == "int_to_str" or name == "file_exists" or name == "read_file"
-        or name == "write_file" or name == "argc" or name == "arg"
+        or name == "write_file" or name == "argc" or name == "arg" or name == "foreign_i64"
 }
 
 fn enum_name_if_free(state: LowerState, env: LowerEnv, name: str) str {
@@ -374,7 +374,7 @@ fn infer_builtin_type(name: str) str {
     if name == "print" or name == "push" or name == "write_file" {
         return "void"
     }
-    if name == "len" or name == "ord" or name == "utf8_len" or name == "argc" {
+    if name == "len" or name == "ord" or name == "utf8_len" or name == "argc" or name == "foreign_i64" {
         return "i64"
     }
     if name == "char_at" or name == "substring" or name == "chr" or name == "int_to_str"
@@ -774,8 +774,18 @@ fn lower_builtin(state: LowerState, env: LowerEnv, name: str, args: [ExprNode],
         return lower_argc_call(state, origin)
     } else if name == "arg" {
         return lower_arg_call(state, env, args, origin)
+    } else if name == "foreign_i64" {
+        return lower_foreign_i64_call(state, env, args, origin)
     }
     return lower_unknown_call(state, origin)
+}
+
+fn lower_foreign_i64_call(state: LowerState, env: LowerEnv, args: [ExprNode], origin: CoreOrigin) i64 {
+    let name_slot = lower_expr(state, env, "str", args[0])
+    let args_slot = lower_expr(state, env, "[i64]", args[1])
+    let slot = new_slot(state, CoreType.IntType)
+    emit_instr(state, slot, CoreOp.ForeignI64(name_slot, args_slot), origin)
+    return slot
 }
 
 fn lower_print_call(state: LowerState, env: LowerEnv, args: [ExprNode], origin: CoreOrigin) i64 {
@@ -1089,6 +1099,17 @@ fn lower_block(state: LowerState, env: LowerEnv, block: BlockNode) void {
 
 fn lower_function(program: ProgramNode, func: FunctionNode) CoreFunction {
     let origin = origin_of(func.span)
+    if func.external {
+        let external_params: [CoreParam] = []
+        var j = 0
+        while j < len(func.params) {
+            push(external_params, CoreParam(name: func.params[j].name, ty: core_type_of(program, func.params[j].ty)))
+            j = j + 1
+        }
+        return CoreFunction(name: func.name, params: external_params,
+                            return_type: core_type_of(program, func.return_type),
+                            slots: [], blocks: [], origin: origin, exported: false, external: true)
+    }
     let state = new_lower_state(program, func.return_type)
     let root_env = start_env()
     var i = 0
@@ -1126,7 +1147,8 @@ fn lower_function(program: ProgramNode, func: FunctionNode) CoreFunction {
     }
     return CoreFunction(name: func.name, params: params,
                         return_type: core_type_of(program, func.return_type),
-                        slots: state.slot_types, blocks: state.blocks, origin: origin)
+                        slots: state.slot_types, blocks: state.blocks, origin: origin,
+                        exported: func.exported, external: false)
 }
 
 fn lower_record(program: ProgramNode, decl: RecordDeclNode) CoreRecordDecl {

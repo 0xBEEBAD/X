@@ -215,6 +215,16 @@ fn array_of(value: Value) [Value] {
     }
 }
 
+fn foreign_call_value(name: str, arguments: [Value]) Value {
+    let numbers: [i64] = []
+    var i = 0
+    while i < len(arguments) {
+        push(numbers, int_of(arguments[i]))
+        i = i + 1
+    }
+    return Value.IntValue(foreign_i64(name, numbers))
+}
+
 fn bool_text(flag: bool) str {
     if flag {
         return "true"
@@ -417,7 +427,11 @@ fn call_user_value(state: RunState, frame: [Value], name: str, slots: [i64],
         push(arguments, frame[slots[i]])
         i = i + 1
     }
-    return call_function(state, state.program.functions[index], arguments)
+    let callee = state.program.functions[index]
+    if callee.external {
+        return foreign_call_value(callee.name, arguments)
+    }
+    return call_function(state, callee, arguments)
 }
 
 fn char_at_value(state: RunState, origin: CoreOrigin, frame: [Value],
@@ -533,7 +547,9 @@ fn eval_op(state: RunState, frame: [Value], instr: CoreInstr) Value {
         CoreOp.WriteFile(path, text) => write_file_value(frame, path, text),
         CoreOp.Argc => Value.IntValue(len(state.args)),
         CoreOp.Arg(index) => arg_value(state, origin, frame, index),
-        CoreOp.Require(condition, name) => require_value(state, origin, frame, condition, name)
+        CoreOp.Require(condition, name) => require_value(state, origin, frame, condition, name),
+        CoreOp.ForeignI64(name, args) =>
+            foreign_call_value(str_of(frame[name]), array_of(frame[args]))
     }
 }
 
@@ -584,6 +600,9 @@ fn call_function(state: RunState, func: CoreFunction, arguments: [Value]) Value 
         set_fault(state, func.origin, "X-RUNTIME-ARGS",
                   func.name + " expected " + int_to_str(len(func.params)) + " arguments")
         return Value.VoidValue
+    }
+    if func.external {
+        return foreign_call_value(func.name, arguments)
     }
     state.depth[0] = state.depth[0] + 1
     if state.depth[0] > 64 {

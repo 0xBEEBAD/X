@@ -32,6 +32,8 @@ class XParserTests(unittest.TestCase):
             "examples/modules/main.x",
             "examples/modules/shapes.x",
             "examples/modules/greet.x",
+            "examples/c_abi/kernels.x",
+            "examples/c_abi/uses_helper.x",
             "compiler/lexer.x",
             "compiler/syntax.x",
             "compiler/parser.x",
@@ -43,6 +45,7 @@ class XParserTests(unittest.TestCase):
             "compiler/interpreter.x",
             "compiler/run.x",
             "compiler/llvm.x",
+            "compiler/c_abi.x",
             "compiler/emit.x",
         ]
         for relative in files:
@@ -64,6 +67,12 @@ pub enum Tree {
     Empty(),
     Node(Tree, [Tree]),
 }
+
+pub export fn exported(flag: bool) i64 {
+    return 0
+}
+
+extern fn external(a: i64) i64
 
 fn helper(a: i64, b: [str]) bool
     requires a >= 0
@@ -127,6 +136,8 @@ fn main() void {
             "(match (name tree) (arm (variant Tree Leaf) (bool true))",
         ]:
             self.assertIn(fragment, expected)
+            self.assertIn("(fn true true false exported", expected)
+            self.assertIn("(fn false false true external", expected)
 
     def test_parser_reports_the_same_errors_as_the_reference(self) -> None:
         cases = {
@@ -155,6 +166,10 @@ fn main() void {
                 "fn f(x: i64) i64 { return x } fn main() i64 { return f(1 2) }\n"
             ),
             "missing import name": "import\nfn main() i64 { return 0 }\n",
+            "export without fn": "export record P(x: i64)\nfn main() i64 { return 0 }\n",
+            "extern without fn": "extern enum E { A }\nfn main() i64 { return 0 }\n",
+            "extern with requires": "extern fn f(a: i64) i64 requires a >= 0\nfn main() i64 { return 0 }\n",
+            "extern with body": "extern fn f() i64 { return 1 }\nfn main() i64 { return 0 }\n",
         }
         with tempfile.TemporaryDirectory() as temporary:
             folder = Path(temporary)

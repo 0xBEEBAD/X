@@ -202,6 +202,8 @@ class Function:
     body: Block
     span: Span
     public: bool = False
+    exported: bool = False
+    external: bool = False
 
 
 @dataclass(slots=True)

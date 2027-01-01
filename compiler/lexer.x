@@ -49,6 +49,10 @@ fn keyword_kind(word: str) str {
         return "import"
     } else if word == "pub" {
         return "pub"
+    } else if word == "export" {
+        return "export"
+    } else if word == "extern" {
+        return "extern"
     } else if word == "true" {
         return "true"
     } else if word == "false" {

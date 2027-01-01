@@ -60,6 +60,8 @@ class XCheckerTests(unittest.TestCase):
             "examples/hello.x",
             "examples/expr.x",
             "examples/modules/main.x",
+            "examples/c_abi/kernels.x",
+            "examples/c_abi/uses_helper.x",
             "compiler/checker.x",
             "compiler/loader.x",
             "compiler/run.x",
@@ -146,6 +148,19 @@ fn main() i64 {
                 "fn f(x: i64) i64 { if x == 0 { return 1 } else if x == 1 { return 2 }"
                 " else { return 3 } } fn main() i64 { return f(0) }"
             ),
+            "c abi exports and externs": '''
+record Point(x: i64, y: i64)
+record Flagged(value: i64, flag: bool)
+record Tick(value: i64)
+extern fn helper(a: i64, b: i64) i64
+pub export fn add(a: i64, b: i64) i64 { return helper(a, b) }
+export fn swap(p: Point) Point { return Point(x: p.y, y: p.x) }
+export fn flag(f: Flagged) bool { return f.flag }
+export fn tick(t: Tick) i64 { return t.value }
+export fn ping() void { print("ping") }
+export fn helper_plus(a: i64) i64 { return helper(a, 1) }
+fn main() i64 { return add(1, 2) }
+''',
         }
         for name, source in cases.items():
             with self.subTest(case=name):
@@ -250,6 +265,32 @@ fn main() i64 {
             "return no value in i64": "fn f() i64 { return } fn main() i64 { return 0 }",
             "return wrong type": 'fn f() i64 { return "s" } fn main() i64 { return 0 }',
             "missing import": "import x\nfn main() i64 { return 0 }",
+            "export and extern together": (
+                "export extern fn f(a: i64) i64 fn main() i64 { return 0 }"
+            ),
+            "exported main": "export fn main() i64 { return 0 }",
+            "external main": "extern fn main() i64",
+            "extern parameter type": "extern fn f(a: bool) i64 fn main() i64 { return 0 }",
+            "extern return type": "extern fn f() bool fn main() i64 { return 0 }",
+            "export parameter string": 'export fn f(a: str) i64 { return 0 } fn main() i64 { return 0 }',
+            "export parameter array": (
+                "export fn f(a: [i64]) i64 { return 0 } fn main() i64 { return 0 }"
+            ),
+            "export parameter nested record": (
+                "record Inner(x: i64) record Outer(inner: Inner) "
+                "export fn f(o: Outer) i64 { return o.inner.x } fn main() i64 { return 0 }"
+            ),
+            "export parameter enum": (
+                "enum E { A } export fn f(e: E) i64 { return 0 } fn main() i64 { return 0 }"
+            ),
+            "export return string": 'export fn f() str { return "s" } fn main() i64 { return 0 }',
+            "export return bool-only record": (
+                "record Flag(flag: bool) export fn f() Flag { return Flag(flag: true) } "
+                "fn main() i64 { return 0 }"
+            ),
+            "export return enum": (
+                "enum E { A } export fn f() E { return E.A } fn main() i64 { return 0 }"
+            ),
         }
         for name, source in cases.items():
             with self.subTest(case=name):

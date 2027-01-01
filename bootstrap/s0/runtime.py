@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import io
+import ctypes
+import os
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TextIO
@@ -110,6 +112,8 @@ class Interpreter:
         if len(args) != len(fn.params):
             raise RuntimeFault(call_span, "X-RUNTIME-ARGS",
                                f"{fn.name} expected {len(fn.params)} arguments")
+        if fn.external:
+            return self._foreign_call(fn.name, [int(arg) for arg in args], call_span)
         env = Env()
         for param, value in zip(fn.params, args):
             env.define(param.name, value)
@@ -125,6 +129,28 @@ class Interpreter:
             raise RuntimeFault(fn.span, "X-RUNTIME-NO-RETURN",
                                f"{fn.name} finished without returning")
         return None
+
+    def _foreign_call(self, name: str, args: list[int], span: Span) -> int:
+        if len(args) > 8:
+            raise RuntimeFault(span, "X-FOREIGN-CALL", "foreign function has too many arguments")
+        library_path = os.environ.get("X_FOREIGN_LIB", "")
+        if not library_path:
+            raise RuntimeFault(span, "X-FOREIGN-CALL", "foreign library is not configured")
+        try:
+            library = ctypes.CDLL(library_path)
+        except OSError as error:
+            raise RuntimeFault(span, "X-FOREIGN-CALL", "cannot load foreign library") from error
+        try:
+            function = getattr(library, name)
+        except AttributeError as error:
+            raise RuntimeFault(span, "X-FOREIGN-CALL",
+                               f"cannot find foreign helper {name}") from error
+        prototype = ctypes.CFUNCTYPE(ctypes.c_int64, *([ctypes.c_int64] * len(args)))
+        try:
+            return int(prototype(function)(*args))
+        except (TypeError, ValueError, OSError) as error:
+            raise RuntimeFault(span, "X-FOREIGN-CALL",
+                               f"cannot call foreign helper {name}") from error
 
     def _exec_block(self, block: Block, parent: Env, new_scope: bool = True) -> None:
         env = Env(parent) if new_scope else parent
@@ -405,6 +431,8 @@ class Interpreter:
             if not 0 <= index < len(self.argv):
                 raise RuntimeFault(span, "X-VALUE-RANGE", "argument index is out of range")
             return self.argv[index]
+        if name == "foreign_i64":
+            return self._foreign_call(str(args[0]), [int(item) for item in args[1]], span)
         raise RuntimeFault(span, "X-RUNTIME-INTERNAL", f"unknown builtin {name}")
 
     @staticmethod

@@ -696,7 +696,8 @@ class XNativeTests(unittest.TestCase):
     def test_emit_usage_without_arguments(self) -> None:
         output = io.StringIO()
         code = Interpreter(self.emit_program, (), ROOT, output).run()
-        self.assertEqual((code, output.getvalue()), (2, "usage: emit.x FILE OUT.ll [OUT.core]\n"))
+        self.assertEqual((code, output.getvalue()),
+                         (2, "usage: emit.x FILE OUT.ll [OUT.core] [OUT.hdr]\n"))
 
     def test_build_tool_round_trip_ir_assembly_and_diagnostics(self) -> None:
         with tempfile.TemporaryDirectory(prefix="x-native-tool-") as temporary:

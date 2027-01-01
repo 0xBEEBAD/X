@@ -3,6 +3,7 @@
   "entry": "compiler/emit.x",
   "sources": [
     "compiler/core.x",
+    "compiler/c_abi.x",
     "compiler/lexer.x",
     "compiler/syntax.x",
     "compiler/parser.x",

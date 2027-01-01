@@ -11,10 +11,11 @@ record EmitState(
     rtexts: [str],
     rnames: [str],
     rectexts: [str],
-    recnames: [str]
+    recnames: [str],
+    program: CoreProgram
 )
 
-fn new_state() EmitState {
+fn new_state(program: CoreProgram) EmitState {
     return EmitState(
         lines: [],
         globals: [],
@@ -26,7 +27,8 @@ fn new_state() EmitState {
         rtexts: [],
         rnames: [],
         rectexts: [],
-        recnames: []
+        recnames: [],
+        program: program
     )
 }
 
@@ -189,6 +191,132 @@ fn mangle_function(name: str) str {
     return out
 }
 
+fn c_type_is_int(ty: CoreType) bool {
+    return match ty {
+        CoreType.IntType => true,
+        _ => false
+    }
+}
+
+fn c_type_is_bool(ty: CoreType) bool {
+    return match ty {
+        CoreType.BoolType => true,
+        _ => false
+    }
+}
+
+fn record_name_if(ty: CoreType) str {
+    return match ty {
+        CoreType.RecordType(name) => name,
+        _ => ""
+    }
+}
+
+fn has_dot_text(text: str) bool {
+    var i = 0
+    while i < len(text) {
+        if char_at(text, i) == "." {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+fn find_record_index(program: CoreProgram, name: str) i64 {
+    var i = 0
+    while i < len(program.records) {
+        if program.records[i].name == name {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+fn find_core_function(program: CoreProgram, name: str) i64 {
+    var i = 0
+    while i < len(program.functions) {
+        if program.functions[i].name == name {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+fn c_layout_record(decl: CoreRecordDecl) bool {
+    if len(decl.fields) == 0 {
+        return false
+    }
+    var has_int = false
+    var i = 0
+    while i < len(decl.fields) {
+        let ty = decl.fields[i].ty
+        if c_type_is_int(ty) {
+            has_int = true
+        } else if not c_type_is_bool(ty) {
+            return false
+        }
+        i = i + 1
+    }
+    return has_int
+}
+
+fn c_scalar_record(decl: CoreRecordDecl) bool {
+    if len(decl.fields) != 1 {
+        return false
+    }
+    return c_type_is_int(decl.fields[0].ty)
+}
+
+fn c_export_param_repr(state: EmitState, ty: CoreType) str {
+    let rec_name = record_name_if(ty)
+    if rec_name != "" {
+        let index = find_record_index(state.program, rec_name)
+        if index >= 0 and c_scalar_record(state.program.records[index]) {
+            return "i64"
+        }
+        return "ptr"
+    }
+    if c_type_is_int(ty) {
+        return "i64"
+    }
+    if c_type_is_bool(ty) {
+        return "i8"
+    }
+    return "ptr"
+}
+
+fn c_export_uses_sret(state: EmitState, ty: CoreType) bool {
+    let rec_name = record_name_if(ty)
+    if rec_name == "" {
+        return false
+    }
+    let index = find_record_index(state.program, rec_name)
+    if index < 0 {
+        return false
+    }
+    return not c_scalar_record(state.program.records[index])
+}
+
+fn c_export_return_repr(state: EmitState, ty: CoreType) str {
+    if c_export_uses_sret(state, ty) {
+        return "void"
+    }
+    let rec_name = record_name_if(ty)
+    if rec_name != "" {
+        return "i64"
+    }
+    if c_type_is_int(ty) {
+        return "i64"
+    }
+    if c_type_is_bool(ty) {
+        return "i8"
+    }
+    return "void"
+}
+
 fn args_text(args: [str]) str {
     var out = ""
     var i = 0
@@ -311,7 +439,7 @@ fn emit_store_boxed(state: EmitState, slot: i64, ty: CoreType, boxed: str) void 
     }
 }
 
-fn record_names_global(state: EmitState, type_name: str, fields: [CoreFieldValue]) str {
+fn field_names_global(state: EmitState, type_name: str, names: [str]) str {
     var i = 0
     while i < len(state.rectexts) {
         if state.rectexts[i] == type_name {
@@ -321,13 +449,13 @@ fn record_names_global(state: EmitState, type_name: str, fields: [CoreFieldValue
     }
     let name = "@.rn" + int_to_str(state.next_global[0])
     state.next_global[0] = state.next_global[0] + 1
-    var line = name + " = private unnamed_addr constant [" + int_to_str(len(fields)) + " x ptr] ["
+    var line = name + " = private unnamed_addr constant [" + int_to_str(len(names)) + " x ptr] ["
     i = 0
-    while i < len(fields) {
+    while i < len(names) {
         if i > 0 {
             line = line + ", "
         }
-        line = line + "ptr " + intern_c(state, fields[i].name)
+        line = line + "ptr " + intern_c(state, names[i])
         i = i + 1
     }
     line = line + "]"
@@ -335,6 +463,16 @@ fn record_names_global(state: EmitState, type_name: str, fields: [CoreFieldValue
     push(state.rectexts, type_name)
     push(state.recnames, name)
     return name
+}
+
+fn record_names_global(state: EmitState, type_name: str, fields: [CoreFieldValue]) str {
+    let names: [str] = []
+    var i = 0
+    while i < len(fields) {
+        push(names, fields[i].name)
+        i = i + 1
+    }
+    return field_names_global(state, type_name, names)
 }
 
 fn emit_overflow_binary(state: EmitState, instr: CoreInstr, intrinsic: str, left: i64, right: i64) void {
@@ -707,7 +845,11 @@ fn emit_call_user(state: EmitState, func: CoreFunction, instr: CoreInstr, name: 
         i = i + 1
     }
     let dest_ty = slot_type(func, instr.dest)
-    let mangled = mangle_function(name)
+    var mangled = mangle_function(name)
+    let callee_index = find_core_function(state.program, name)
+    if callee_index >= 0 and state.program.functions[callee_index].external {
+        mangled = name
+    }
     if is_void_type(dest_ty) {
         emit_user_call(state, "", "void", mangled, llvm_args)
         emit_store_void(state, instr.dest)
@@ -871,6 +1013,19 @@ fn emit_require(state: EmitState, instr: CoreInstr, condition: i64, name: str) v
     emit_store_void(state, instr.dest)
 }
 
+fn emit_foreign_i64(state: EmitState, func: CoreFunction, instr: CoreInstr,
+                    name_slot: i64, args_slot: i64) void {
+    let name_value = emit_load(state, CoreType.StrType, name_slot)
+    let args_value = emit_load(state, slot_type(func, args_slot), args_slot)
+    let args: [str] = []
+    push(args, "ptr " + name_value)
+    push(args, "ptr " + args_value)
+    append_origin(state, args, instr.origin)
+    let value = next_temp(state)
+    emit_runtime_call(state, value, "i64", "x_foreign_i64", args)
+    emit_store_raw(state, CoreType.IntType, instr.dest, value)
+}
+
 fn emit_instr(state: EmitState, func: CoreFunction, instr: CoreInstr) void {
     match instr.op {
         CoreOp.ConstInt(value) => emit_const_int(state, instr, value),
@@ -916,7 +1071,8 @@ fn emit_instr(state: EmitState, func: CoreFunction, instr: CoreInstr) void {
         CoreOp.WriteFile(path, content) => emit_write_file(state, func, instr, path, content),
         CoreOp.Argc => emit_argc(state, instr),
         CoreOp.Arg(index) => emit_arg(state, instr, index),
-        CoreOp.Require(condition, name) => emit_require(state, instr, condition, name)
+        CoreOp.Require(condition, name) => emit_require(state, instr, condition, name),
+        CoreOp.ForeignI64(name, args) => emit_foreign_i64(state, func, instr, name, args)
     }
 }
 
@@ -1001,6 +1157,227 @@ fn emit_function(state: EmitState, func: CoreFunction) void {
     emit_line(state, "")
 }
 
+fn emit_external_function(state: EmitState, func: CoreFunction) void {
+    var signature = "declare " + type_return(func.return_type) + " @" + func.name + "("
+    var i = 0
+    while i < len(func.params) {
+        if i > 0 {
+            signature = signature + ", "
+        }
+        signature = signature + type_repr(func.params[i].ty)
+        i = i + 1
+    }
+    signature = signature + ")"
+    emit_line(state, signature)
+}
+
+fn emit_c_struct_types(state: EmitState) void {
+    let program = state.program
+    var i = 0
+    while i < len(program.records) {
+        let decl = program.records[i]
+        if c_layout_record(decl) and not has_dot_text(decl.name) {
+            var line = "%struct." + decl.name + " = type { "
+            var j = 0
+            while j < len(decl.fields) {
+                if j > 0 {
+                    line = line + ", "
+                }
+                if c_type_is_int(decl.fields[j].ty) {
+                    line = line + "i64"
+                } else {
+                    line = line + "i8"
+                }
+                j = j + 1
+            }
+            line = line + " }"
+            emit_line(state, line)
+        }
+        i = i + 1
+    }
+    if len(program.records) > 0 {
+        emit_line(state, "")
+    }
+}
+
+fn emit_unpack_record_param(state: EmitState, decl: CoreRecordDecl, index: i64) str {
+    let type_name = decl.name
+    let count = len(decl.fields)
+    let names: [str] = []
+    var k = 0
+    while k < count {
+        push(names, decl.fields[k].name)
+        k = k + 1
+    }
+    let names_global = field_names_global(state, type_name, names)
+    let buffer = next_temp(state)
+    emit_line(state, "  " + buffer + " = alloca [" + int_to_str(count) + " x ptr]")
+    k = 0
+    while k < count {
+        let field = decl.fields[k]
+        let field_ptr = next_temp(state)
+        emit_line(state, "  " + field_ptr + " = getelementptr %struct." + type_name + ", ptr %a"
+                          + int_to_str(index) + ", i32 0, i32 " + int_to_str(k))
+        var boxed = ""
+        if c_type_is_int(field.ty) {
+            let loaded = next_temp(state)
+            emit_line(state, "  " + loaded + " = load i64, ptr " + field_ptr)
+            boxed = next_temp(state)
+            emit_line(state, "  " + boxed + " = call ptr @x_box_int(i64 " + loaded + ")")
+        } else {
+            let loaded = next_temp(state)
+            emit_line(state, "  " + loaded + " = load i8, ptr " + field_ptr)
+            let extended = next_temp(state)
+            emit_line(state, "  " + extended + " = zext i8 " + loaded + " to i64")
+            boxed = next_temp(state)
+            emit_line(state, "  " + boxed + " = call ptr @x_box_bool(i64 " + extended + ")")
+        }
+        let cell = next_temp(state)
+        emit_line(state, "  " + cell + " = getelementptr [" + int_to_str(count) + " x ptr], ptr "
+                          + buffer + ", i64 0, i64 " + int_to_str(k))
+        emit_line(state, "  store ptr " + boxed + ", ptr " + cell)
+        k = k + 1
+    }
+    let record_value = next_temp(state)
+    emit_line(state, "  " + record_value + " = call ptr @x_record_new(ptr " + intern_c(state, type_name)
+                      + ", i64 " + int_to_str(count) + ", ptr " + names_global + ", ptr " + buffer + ")")
+    return record_value
+}
+
+fn emit_pack_record_result(state: EmitState, decl: CoreRecordDecl, source: str) void {
+    var k = 0
+    while k < len(decl.fields) {
+        let field = decl.fields[k]
+        let boxed = next_temp(state)
+        emit_line(state, "  " + boxed + " = call ptr @x_field_get(ptr " + source + ", ptr "
+                          + intern_c(state, field.name) + ")")
+        let field_ptr = next_temp(state)
+        emit_line(state, "  " + field_ptr + " = getelementptr %struct." + decl.name
+                          + ", ptr %out, i32 0, i32 " + int_to_str(k))
+        let value = next_temp(state)
+        if c_type_is_int(field.ty) {
+            emit_line(state, "  " + value + " = call i64 @x_unbox_int(ptr " + boxed + ")")
+            emit_line(state, "  store i64 " + value + ", ptr " + field_ptr)
+        } else {
+            emit_line(state, "  " + value + " = call i64 @x_unbox_bool(ptr " + boxed + ")")
+            let byte_value = next_temp(state)
+            emit_line(state, "  " + byte_value + " = trunc i64 " + value + " to i8")
+            emit_line(state, "  store i8 " + byte_value + ", ptr " + field_ptr)
+        }
+        k = k + 1
+    }
+}
+
+fn emit_unpack_scalar_record_param(state: EmitState, decl: CoreRecordDecl, index: i64) str {
+    let type_name = decl.name
+    let names: [str] = []
+    push(names, decl.fields[0].name)
+    let names_global = field_names_global(state, type_name, names)
+    let boxed = next_temp(state)
+    emit_line(state, "  " + boxed + " = call ptr @x_box_int(i64 %a" + int_to_str(index) + ")")
+    let buffer = next_temp(state)
+    emit_line(state, "  " + buffer + " = alloca [1 x ptr]")
+    let cell = next_temp(state)
+    emit_line(state, "  " + cell + " = getelementptr [1 x ptr], ptr " + buffer + ", i64 0, i64 0")
+    emit_line(state, "  store ptr " + boxed + ", ptr " + cell)
+    let record_value = next_temp(state)
+    emit_line(state, "  " + record_value + " = call ptr @x_record_new(ptr " + intern_c(state, type_name)
+                      + ", i64 1, ptr " + names_global + ", ptr " + buffer + ")")
+    return record_value
+}
+
+fn emit_pack_scalar_record_result(state: EmitState, decl: CoreRecordDecl, source: str) str {
+    let boxed = next_temp(state)
+    emit_line(state, "  " + boxed + " = call ptr @x_field_get(ptr " + source + ", ptr "
+                      + intern_c(state, decl.fields[0].name) + ")")
+    let value = next_temp(state)
+    emit_line(state, "  " + value + " = call i64 @x_unbox_int(ptr " + boxed + ")")
+    return value
+}
+
+fn emit_export_wrapper(state: EmitState, func: CoreFunction) void {
+    let sret = c_export_uses_sret(state, func.return_type)
+    var signature = "define dllexport " + c_export_return_repr(state, func.return_type) + " @" + func.name + "("
+    var first = true
+    if sret {
+        let rec_name = record_name_if(func.return_type)
+        signature = signature + "ptr sret(%struct." + rec_name + ") align 8 %out"
+        first = false
+    }
+    var i = 0
+    while i < len(func.params) {
+        if not first {
+            signature = signature + ", "
+        }
+        first = false
+        signature = signature + c_export_param_repr(state, func.params[i].ty) + " %a" + int_to_str(i)
+        i = i + 1
+    }
+    signature = signature + ") {"
+    emit_line(state, signature)
+    emit_line(state, "entry:")
+    if sret {
+        let rec_name = record_name_if(func.return_type)
+        emit_line(state, "  store %struct." + rec_name + " zeroinitializer, ptr %out")
+    }
+    let call_args: [str] = []
+    i = 0
+    while i < len(func.params) {
+        let ty = func.params[i].ty
+        let rec_name = record_name_if(ty)
+        if rec_name != "" {
+            let rec_index = find_record_index(state.program, rec_name)
+            let decl = state.program.records[rec_index]
+            if c_scalar_record(decl) {
+                let record_value = emit_unpack_scalar_record_param(state, decl, i)
+                push(call_args, "ptr " + record_value)
+            } else {
+                let record_value = emit_unpack_record_param(state, decl, i)
+                push(call_args, "ptr " + record_value)
+            }
+        } else if c_type_is_bool(ty) {
+            let flag = next_temp(state)
+            emit_line(state, "  " + flag + " = icmp ne i8 %a" + int_to_str(i) + ", 0")
+            push(call_args, "i1 " + flag)
+        } else {
+            push(call_args, "i64 %a" + int_to_str(i))
+        }
+        i = i + 1
+    }
+    let mangled = mangle_function(func.name)
+    let dest_ty = func.return_type
+    if sret {
+        let rec_name = record_name_if(dest_ty)
+        let decl = state.program.records[find_record_index(state.program, rec_name)]
+        let packed = next_temp(state)
+        emit_user_call(state, packed, "ptr", mangled, call_args)
+        emit_pack_record_result(state, decl, packed)
+        emit_line(state, "  ret void")
+    } else if is_void_type(dest_ty) {
+        emit_user_call(state, "", "void", mangled, call_args)
+        emit_line(state, "  ret void")
+    } else if c_type_is_bool(dest_ty) {
+        let result = next_temp(state)
+        emit_user_call(state, result, "i1", mangled, call_args)
+        let extended = next_temp(state)
+        emit_line(state, "  " + extended + " = zext i1 " + result + " to i8")
+        emit_line(state, "  ret i8 " + extended)
+    } else if record_name_if(dest_ty) != "" {
+        let rec_name = record_name_if(dest_ty)
+        let decl = state.program.records[find_record_index(state.program, rec_name)]
+        let result = next_temp(state)
+        emit_user_call(state, result, "ptr", mangled, call_args)
+        let unboxed = emit_pack_scalar_record_result(state, decl, result)
+        emit_line(state, "  ret i64 " + unboxed)
+    } else {
+        let result = next_temp(state)
+        emit_user_call(state, result, "i64", mangled, call_args)
+        emit_line(state, "  ret i64 " + result)
+    }
+    emit_line(state, "}")
+    emit_line(state, "")
+}
+
 fn find_main_index(program: CoreProgram) i64 {
     var i = 0
     while i < len(program.functions) {
@@ -1075,15 +1452,28 @@ fn emit_declarations(state: EmitState) void {
     emit_line(state, "declare void @x_print_bool(i64)")
     emit_line(state, "declare void @x_print_value(ptr)")
     emit_line(state, "declare void @x_fault(ptr, ptr, i64, i64, ptr)")
+    emit_line(state, "declare i64 @x_foreign_i64(ptr, ptr, i64, i64, ptr)")
     emit_line(state, "")
 }
 
 pub fn emit_llvm(program: CoreProgram) str {
-    let state = new_state()
+    let state = new_state(program)
     emit_declarations(state)
+    emit_c_struct_types(state)
     var i = 0
     while i < len(program.functions) {
-        emit_function(state, program.functions[i])
+        if program.functions[i].external {
+            emit_external_function(state, program.functions[i])
+        } else {
+            emit_function(state, program.functions[i])
+        }
+        i = i + 1
+    }
+    i = 0
+    while i < len(program.functions) {
+        if program.functions[i].exported {
+            emit_export_wrapper(state, program.functions[i])
+        }
         i = i + 1
     }
     emit_main_wrapper(state, program)

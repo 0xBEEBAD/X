@@ -270,7 +270,8 @@ fn op_name(op: CoreOp) str {
         CoreOp.WriteFile(_, _) => "write-file",
         CoreOp.Argc => "argc",
         CoreOp.Arg(_) => "arg",
-        CoreOp.Require(_, _) => "require"
+        CoreOp.Require(_, _) => "require",
+        CoreOp.ForeignI64(_, _) => "foreign-i64"
     }
 }
 
@@ -362,7 +363,10 @@ fn op_result_type(state: VerifyState, func: CoreFunction, instr: CoreInstr, labe
         CoreOp.Arg(index) =>
             typed_op(state, func, instr, [index], [CoreType.IntType], CoreType.StrType, label),
         CoreOp.Require(condition, _) =>
-            typed_op(state, func, instr, [condition], [CoreType.BoolType], CoreType.VoidType, label)
+            typed_op(state, func, instr, [condition], [CoreType.BoolType], CoreType.VoidType, label),
+        CoreOp.ForeignI64(name_slot, args_slot) =>
+            typed_op(state, func, instr, [name_slot, args_slot],
+                     [CoreType.StrType, CoreType.ArrayType(CoreType.IntType)], CoreType.IntType, label)
     }
 }
 
@@ -819,6 +823,9 @@ fn check_block_body(state: VerifyState, func: CoreFunction, block: CoreBlock) vo
 }
 
 fn check_function_body(state: VerifyState, func: CoreFunction) void {
+    if func.external {
+        return
+    }
     if len(func.blocks) == 0 {
         fail(state, "X-CORE-BLOCK", "function " + func.name + " has no blocks", func.origin)
         return
@@ -997,6 +1004,10 @@ fn check_main(state: VerifyState) void {
         return
     }
     let main_fn = program.functions[main_index]
+    if main_fn.external or main_fn.exported {
+        fail(state, "X-CORE-MAIN", "main cannot be a C ABI function", main_fn.origin)
+        return
+    }
     if len(main_fn.params) > 0 or (not same_type(main_fn.return_type, CoreType.IntType)
                                    and not same_type(main_fn.return_type, CoreType.VoidType)) {
         fail(state, "X-CORE-MAIN", "main must take no parameters and return i64 or void", main_fn.origin)
@@ -1005,6 +1016,9 @@ fn check_main(state: VerifyState) void {
 
 fn check_function_slots(state: VerifyState, func: CoreFunction) void {
     let program = state.program
+    if func.external {
+        return
+    }
     if len(func.params) > len(func.slots) {
         fail(state, "X-CORE-SLOT",
              "function " + func.name + " has " + count_noun(len(func.params), "parameter", "parameters")

@@ -29,7 +29,7 @@ pub record ParamNode(name: str, ty: str, span: SourceSpan)
 
 pub record ProgramNode(imports: [ImportNode], records: [RecordDeclNode], enums: [EnumDeclNode], functions: [FunctionNode])
 
-pub record FunctionNode(name: str, params: [ParamNode], return_type: str, conditions: [ExprNode], body: BlockNode, span: SourceSpan, public: bool)
+pub record FunctionNode(name: str, params: [ParamNode], return_type: str, conditions: [ExprNode], body: BlockNode, span: SourceSpan, public: bool, exported: bool, external: bool)
 
 pub enum ExprKind {
     IntLit(i64),
@@ -174,7 +174,8 @@ fn render_exprs(exprs: [ExprNode]) str {
 }
 
 fn render_function(item: FunctionNode) str {
-    return "(fn " + bool_word(item.public) + " " + item.name + " " + render_params(item.params)
+    return "(fn " + bool_word(item.public) + " " + bool_word(item.exported) + " " + bool_word(item.external)
+        + " " + item.name + " " + render_params(item.params)
         + " (result " + item.return_type + ") (requires" + render_exprs(item.conditions)
         + ") (body " + render_block(item.body) + "))"
 }

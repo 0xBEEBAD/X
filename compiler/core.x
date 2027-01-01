@@ -65,7 +65,8 @@ pub enum CoreOp {
     WriteFile(i64, i64),
     Argc,
     Arg(i64),
-    Require(i64, str)
+    Require(i64, str),
+    ForeignI64(i64, i64)
 }
 
 pub record CoreInstr(dest: i64, op: CoreOp, origin: CoreOrigin)
@@ -87,7 +88,9 @@ pub record CoreFunction(
     return_type: CoreType,
     slots: [CoreType],
     blocks: [CoreBlock],
-    origin: CoreOrigin
+    origin: CoreOrigin,
+    exported: bool,
+    external: bool
 )
 
 pub record CoreProgram(schema: i64, records: [CoreRecordDecl], enums: [CoreEnumDecl], functions: [CoreFunction])
@@ -249,7 +252,9 @@ fn render_op(op: CoreOp) str {
         CoreOp.Argc => "(argc)",
         CoreOp.Arg(index) => "(arg " + int_to_str(index) + ")",
         CoreOp.Require(condition, name) =>
-            "(require " + int_to_str(condition) + " " + quote_text(name) + ")"
+            "(require " + int_to_str(condition) + " " + quote_text(name) + ")",
+        CoreOp.ForeignI64(name, args) =>
+            "(foreign-i64 " + int_to_str(name) + " " + int_to_str(args) + ")"
     }
 }
 

@@ -18,6 +18,8 @@ KEYWORDS = frozenset(
         "match",
         "import",
         "pub",
+        "export",
+        "extern",
         "true",
         "false",
         "and",

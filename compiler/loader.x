@@ -242,6 +242,11 @@ fn validate_exports(state: LoaderState, mod: ModuleNode) void {
     var i = 0
     while i < len(mod.ast.functions) {
         let func = mod.ast.functions[i]
+        if (func.exported or func.external) and not mod.root {
+            fail(state, "X-MODULE-C-ABI", "C ABI declarations must be in the entry module",
+                 func.span.line, func.span.column, mod.path)
+            return
+        }
         if func.public {
             if contains(seen_functions, func.name) {
                 fail(state, "X-MODULE-DUPLICATE-EXPORT", func.name + " is exported twice by " + mod.name,
@@ -727,7 +732,8 @@ fn rebuild_function(state: LoaderState, mod: ModuleNode, ctx: ModuleMaps, func: 
     return FunctionNode(name: canonical_name(mod, func.name), params: params,
                         return_type: resolve_type_name(func.return_type, ctx.types),
                         conditions: conditions, body: body,
-                        span: stamp_span(func.span, ctx.source), public: func.public)
+                        span: stamp_span(func.span, ctx.source), public: func.public,
+                        exported: func.exported, external: func.external)
 }
 
 fn rebuild_module(state: LoaderState, mod: ModuleNode, ctx: ModuleMaps) ProgramNode {

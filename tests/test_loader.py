@@ -198,6 +198,14 @@ pub fn tag(entry: Entry) str {
                 "main.x": "import lib\nfn main() i64 { return 0 }\n",
                 "lib.x": "pub record Point(x: i64)\npub enum Point { A }\n",
             },
+            "export in imported module": {
+                "main.x": "import lib\nfn main() i64 { return 0 }\n",
+                "lib.x": "pub export fn helper() i64 { return 1 }\n",
+            },
+            "extern in imported module": {
+                "main.x": "import lib\nfn main() i64 { return 0 }\n",
+                "lib.x": "pub extern fn helper() i64\n",
+            },
             "value name parameter": {
                 "main.x": "import lib\nfn f(Point: i64) i64 { return Point }\nfn main() i64 { return f(1) }\n",
                 "lib.x": "pub record Point(x: i64)\n",

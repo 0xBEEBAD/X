@@ -40,8 +40,8 @@ fn empty_pattern() PatternNode {
     return PatternNode(span: zero_span(), kind: PatternKind.Wildcard)
 }
 
-fn empty_function(public: bool) FunctionNode {
-    return FunctionNode(name: "", params: [], return_type: "void", conditions: [], body: empty_block(), span: zero_span(), public: public)
+fn empty_function(public: bool, exported: bool, external: bool) FunctionNode {
+    return FunctionNode(name: "", params: [], return_type: "void", conditions: [], body: empty_block(), span: zero_span(), public: public, exported: exported, external: external)
 }
 
 fn empty_record(public: bool) RecordDeclNode {
@@ -630,15 +630,15 @@ fn parse_block(state: ParserState) BlockNode {
     return BlockNode(statements: statements, span: join_spans(token_span(start), token_span(closing)))
 }
 
-fn parse_function(state: ParserState, public: bool) FunctionNode {
+fn parse_function(state: ParserState, public: bool, exported: bool, external: bool) FunctionNode {
     let start = expect(state, "fn")
     let name = expect(state, "ident")
     if has_error(state) {
-        return empty_function(public)
+        return empty_function(public, exported, external)
     }
     expect(state, "(")
     if has_error(state) {
-        return empty_function(public)
+        return empty_function(public, exported, external)
     }
     let params: [ParamNode] = []
     if not check(state, ")") {
@@ -646,7 +646,7 @@ fn parse_function(state: ParserState, public: bool) FunctionNode {
         while more and not has_error(state) {
             let param = parse_param(state)
             if has_error(state) {
-                return empty_function(public)
+                return empty_function(public, exported, external)
             }
             push(params, param)
             if not accept(state, ",") {
@@ -656,27 +656,38 @@ fn parse_function(state: ParserState, public: bool) FunctionNode {
     }
     expect(state, ")")
     if has_error(state) {
-        return empty_function(public)
+        return empty_function(public, exported, external)
     }
     let return_type = parse_type(state)
     if has_error(state) {
-        return empty_function(public)
+        return empty_function(public, exported, external)
+    }
+    if external {
+        if check(state, "requires") {
+            fail(state, "X-PARSE-EXTERN", "extern fn cannot have requires clauses", current(state))
+            return empty_function(public, exported, external)
+        }
+        return FunctionNode(name: name.text, params: params, return_type: return_type.ty,
+                            conditions: [], body: empty_block(),
+                            span: join_spans(token_span(start), return_type.span),
+                            public: public, exported: exported, external: true)
     }
     let conditions: [ExprNode] = []
     while accept(state, "requires") and not has_error(state) {
         let condition = parse_expression(state, 1)
         if has_error(state) {
-            return empty_function(public)
+            return empty_function(public, exported, external)
         }
         push(conditions, condition)
     }
     let body = parse_block(state)
     if has_error(state) {
-        return empty_function(public)
+        return empty_function(public, exported, external)
     }
     return FunctionNode(name: name.text, params: params, return_type: return_type.ty,
                         conditions: conditions, body: body,
-                        span: join_spans(token_span(start), body.span), public: public)
+                        span: join_spans(token_span(start), body.span), public: public,
+                        exported: exported, external: false)
 }
 
 fn parse_record(state: ParserState, public: bool) RecordDeclNode {
@@ -808,8 +819,27 @@ fn parse_program_node(state: ParserState) ProgramNode {
             if accept(state, "pub") {
                 public = true
             }
-            if check(state, "fn") {
-                let item = parse_function(state, public)
+            var exported = false
+            if accept(state, "export") {
+                exported = true
+                public = true
+            }
+            var external = false
+            if accept(state, "extern") {
+                external = true
+            }
+            if exported or external {
+                if not check(state, "fn") {
+                    fail(state, "X-PARSE-TOP", "expected fn after export or extern", current(state))
+                    return empty_program()
+                }
+                let item = parse_function(state, public, exported, external)
+                if has_error(state) {
+                    return empty_program()
+                }
+                push(functions, item)
+            } else if check(state, "fn") {
+                let item = parse_function(state, public, false, false)
                 if has_error(state) {
                     return empty_program()
                 }

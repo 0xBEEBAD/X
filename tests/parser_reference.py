@@ -96,6 +96,8 @@ def _render_function(function: Function) -> str:
     return _form(
         "fn",
         _bool(function.public),
+        _bool(function.exported),
+        _bool(function.external),
         function.name,
         _form("params", *params),
         _form("result", function.return_type),

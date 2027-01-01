@@ -38,7 +38,7 @@ fn good_main() CoreFunction {
             label: 0, instructions: [int_instr(0, 42, 2)],
             terminator: CoreTerminator.ReturnValue(0), origin: origin_at(1)
         )],
-        origin: origin_at(1)
+        origin: origin_at(1), exported: false, external: false
     )
 }
 
@@ -84,7 +84,7 @@ fn loop_program() CoreProgram {
         schema: 1, records: [], enums: [],
         functions: [CoreFunction(
             name: "main", params: [], return_type: CoreType.IntType,
-            slots: slots, blocks: blocks, origin: origin_at(1)
+            slots: slots, blocks: blocks, origin: origin_at(1), exported: false, external: false
         )]
     )
 }
@@ -104,7 +104,7 @@ fn overflow_program() CoreProgram {
                 ],
                 terminator: CoreTerminator.ReturnValue(0), origin: origin_at(1)
             )],
-            origin: origin_at(1)
+            origin: origin_at(1), exported: false, external: false
         )]
     )
 }
@@ -124,7 +124,7 @@ fn divzero_program() CoreProgram {
                 ],
                 terminator: CoreTerminator.ReturnValue(0), origin: origin_at(1)
             )],
-            origin: origin_at(1)
+            origin: origin_at(1), exported: false, external: false
         )]
     )
 }
@@ -144,7 +144,7 @@ fn contract_program() CoreProgram {
                 ],
                 terminator: CoreTerminator.ReturnValue(2), origin: origin_at(1)
             )],
-            origin: origin_at(1)
+            origin: origin_at(1), exported: false, external: false
         )]
     )
 }
@@ -163,7 +163,7 @@ fn bad_return_program() CoreProgram {
                 label: 0, instructions: [int_instr(0, 1, 2)],
                 terminator: CoreTerminator.ReturnVoid, origin: origin_at(1)
             )],
-            origin: origin_at(1)
+            origin: origin_at(1), exported: false, external: false
         )]
     )
 }
@@ -178,7 +178,7 @@ fn bad_const_program() CoreProgram {
                 label: 0, instructions: [str_instr(0, "text", 2)],
                 terminator: CoreTerminator.ReturnValue(0), origin: origin_at(1)
             )],
-            origin: origin_at(1)
+            origin: origin_at(1), exported: false, external: false
         )]
     )
 }
@@ -193,7 +193,7 @@ fn bad_branch_program() CoreProgram {
                 label: 0, instructions: [int_instr(0, 1, 2)],
                 terminator: CoreTerminator.Branch(0, 0, 0), origin: origin_at(1)
             )],
-            origin: origin_at(1)
+            origin: origin_at(1), exported: false, external: false
         )]
     )
 }
@@ -208,7 +208,7 @@ fn bad_jump_program() CoreProgram {
                 label: 0, instructions: [],
                 terminator: CoreTerminator.Jump(9), origin: origin_at(1)
             )],
-            origin: origin_at(1)
+            origin: origin_at(1), exported: false, external: false
         )]
     )
 }
@@ -223,7 +223,7 @@ fn bad_open_program() CoreProgram {
                 label: 0, instructions: [],
                 terminator: CoreTerminator.Open, origin: origin_at(1)
             )],
-            origin: origin_at(1)
+            origin: origin_at(1), exported: false, external: false
         )]
     )
 }
@@ -239,7 +239,7 @@ fn bad_slot_program() CoreProgram {
                 instructions: [CoreInstr(dest: 3, op: CoreOp.ConstInt(1), origin: origin_at(2))],
                 terminator: CoreTerminator.ReturnValue(0), origin: origin_at(1)
             )],
-            origin: origin_at(1)
+            origin: origin_at(1), exported: false, external: false
         )]
     )
 }

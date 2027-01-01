@@ -53,6 +53,7 @@ BUILTINS: dict[str, tuple[tuple[str, ...], str]] = {
     "arg": (("i64",), "str"),
     "print": ((), "void"),
     "push": ((), "void"),
+    "foreign_i64": (("str", "[i64]"), "i64"),
 }
 
 
@@ -176,10 +177,46 @@ class TypeChecker:
             raise XDiagnostic(main.span, "X-TYPE-MAIN",
                               "main must take no parameters and return i64 or void")
 
+        self._check_c_abi()
         for fn in self.program.functions:
             self._function(fn)
 
+    def _c_export_value_type(self, ty: str) -> bool:
+        if ty in {"i64", "bool"}:
+            return True
+        record = self.records.get(ty)
+        if record is None or "." in ty:
+            return False
+        return (all(field.ty in {"i64", "bool"} for field in record.fields)
+                and any(field.ty == "i64" for field in record.fields))
+
+    def _check_c_abi(self) -> None:
+        for fn in self.program.functions:
+            if fn.exported and fn.external:
+                raise XDiagnostic(fn.span, "X-TYPE-CABI",
+                                  f"function {fn.name} cannot be both exported and external")
+            if (fn.exported or fn.external) and fn.name == "main":
+                raise XDiagnostic(fn.span, "X-TYPE-CABI", "main cannot be a C ABI function")
+            if fn.external:
+                for param in fn.params:
+                    if param.ty != "i64":
+                        raise XDiagnostic(param.span, "X-TYPE-CABI",
+                                          f"C extern parameter {param.name} must be i64, found {param.ty}")
+                if fn.return_type != "i64":
+                    raise XDiagnostic(fn.span, "X-TYPE-CABI",
+                                      f"C extern return type must be i64, found {fn.return_type}")
+            elif fn.exported:
+                for param in fn.params:
+                    if not self._c_export_value_type(param.ty):
+                        raise XDiagnostic(param.span, "X-TYPE-CABI",
+                                          f"C export parameter {param.name} has unsupported type {param.ty}")
+                if fn.return_type != "void" and not self._c_export_value_type(fn.return_type):
+                    raise XDiagnostic(fn.span, "X-TYPE-CABI",
+                                      f"C export return type {fn.return_type} is not supported")
+
     def _function(self, fn: Function) -> None:
+        if fn.external:
+            return
         self.scopes = [{param.name: VarInfo(param.ty, False) for param in fn.params}]
         self.return_type = fn.return_type
         for condition in fn.requires:

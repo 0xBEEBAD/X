@@ -146,6 +146,9 @@ class Loader:
         functions: dict[str, str] = {}
         types: dict[str, str] = {}
         for fn in module.ast.functions:
+            if (fn.exported or fn.external) and not module.root:
+                raise XDiagnostic(fn.span, "X-MODULE-C-ABI",
+                                  "C ABI declarations must be in the entry module")
             if fn.public:
                 if fn.name in functions:
                     raise XDiagnostic(fn.span, "X-MODULE-DUPLICATE-EXPORT",

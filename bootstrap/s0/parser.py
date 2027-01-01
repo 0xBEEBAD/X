@@ -107,6 +107,16 @@ class Parser:
                 continue
             seen_declaration = True
             public = self._match("pub")
+            exported = self._match("export")
+            external = self._match("extern")
+            if exported:
+                public = True
+            if exported or external:
+                if not self._check("fn"):
+                    raise XDiagnostic(self.current.span, "X-PARSE-TOP",
+                                      "expected fn after export or extern")
+                program.functions.append(self._function(public, exported, external))
+                continue
             if self._check("fn"):
                 program.functions.append(self._function(public))
             elif self._check("record"):
@@ -186,7 +196,8 @@ class Parser:
                         Span(start.span.start, closing.span.end, start.span.line, start.span.column),
                         public)
 
-    def _function(self, public: bool = False) -> Function:
+    def _function(self, public: bool = False, exported: bool = False,
+                  external: bool = False) -> Function:
         start = self._expect("fn")
         name = self._expect("IDENT")
         self._expect("(")
@@ -202,14 +213,23 @@ class Parser:
                 if not self._match(","):
                     break
         self._expect(")")
-        return_type, _ = self._type()
+        return_type, return_span = self._type()
+        if external:
+            if self._check("requires"):
+                raise XDiagnostic(self.current.span, "X-PARSE-EXTERN",
+                                  "extern fn cannot have requires clauses")
+            return Function(name.text, params, return_type, [],
+                            Block([], Span(0, 0, 0, 0)),
+                            Span(start.span.start, return_span.end,
+                                 start.span.line, start.span.column),
+                            public, exported, external)
         requires: list[Expr] = []
         while self._match("requires"):
             requires.append(self._expression())
         body = self._block()
         return Function(name.text, params, return_type, requires, body,
                         Span(start.span.start, body.span.end, start.span.line, start.span.column),
-                        public)
+                        public, exported, False)
 
     def _block(self) -> Block:
         start = self._expect("{")
