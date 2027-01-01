@@ -25,326 +25,268 @@ x_fn_parse_5Fsum:                       # @x_fn_parse_5Fsum
 	subq	$40, %rsp
 	.seh_stackalloc 40
 	.seh_endprologue
-	cmpq	$0, 16(%rdx)
-	je	.LBB0_62
-# %bb.1:                                # %x_l9.i6.i122
-	movq	%rdx, %rsi
 	movq	%rcx, %rdi
 	movq	8(%rdx), %rax
 	movq	(%rax), %rcx
-	cmpq	16(%rdi), %rcx
-	jae	.LBB0_63
-# %bb.2:                                # %x_l11.i14.i130
+	cmpq	$23, %rcx
+	jae	.LBB0_43
+# %bb.1:                                # %x_l11.i7.i90
+	movq	%rdx, %rsi
 	movq	8(%rdi), %rdx
 	movq	(%rdx,%rcx,8), %rbx
 	incq	%rcx
 	movq	%rcx, (%rax)
 	cmpq	$103, %rbx
-	jne	.LBB0_6
-# %bb.3:                                # %x_l13.i23.i215
+	jne	.LBB0_9
+# %bb.2:                                # %x_l13.i16.i153
 	movq	%rdi, %rcx
 	movq	%rsi, %rdx
 	callq	x_fn_parse_5Fsum
-	cmpq	$0, 16(%rsi)
-	je	.LBB0_64
-# %bb.4:                                # %x_l21.i28.i220
 	movq	%rax, %rbx
 	movq	8(%rsi), %rax
 	movq	(%rax), %rcx
 	incq	%rcx
-	jo	.LBB0_65
-# %bb.5:                                # %x_l25.i34.i226
+	jo	.LBB0_44
+# %bb.3:                                # %x_l25.i24.i161
 	movq	%rcx, (%rax)
-	jmp	.LBB0_6
+	jmp	.LBB0_9
 	.p2align	4
-.LBB0_16:                               # %x_fn_parse_5Ffactor.exit.i190
-                                        #   in Loop: Header=BB0_6 Depth=1
+.LBB0_8:                                # %x_fn_parse_5Ffactor.exit.i133
+                                        #   in Loop: Header=BB0_9 Depth=1
 	imulq	%rax, %rbx
-	jo	.LBB0_40
-.LBB0_6:                                # %x_fn_parse_5Ffactor.exit38.i138
+	jo	.LBB0_45
+.LBB0_9:                                # %x_l43.i137
                                         # =>This Inner Loop Header: Depth=1
-	cmpq	$0, 16(%rsi)
-	je	.LBB0_17
-# %bb.7:                                # %x_l33.i145
-                                        #   in Loop: Header=BB0_6 Depth=1
 	movq	8(%rsi), %rax
 	movq	(%rax), %rcx
-	movq	16(%rdi), %rdx
-	cmpq	%rdx, %rcx
-	jge	.LBB0_19
-# %bb.8:                                # %x_l45.i152
-                                        #   in Loop: Header=BB0_6 Depth=1
-	jae	.LBB0_9
-# %bb.18:                               # %x_l47.i155
-                                        #   in Loop: Header=BB0_6 Depth=1
-	movq	8(%rdi), %r8
-	cmpq	$102, (%r8,%rcx,8)
-	jne	.LBB0_19
-# %bb.10:                               # %x_l41.i170
-                                        #   in Loop: Header=BB0_6 Depth=1
+	cmpq	$22, %rcx
+	jg	.LBB0_14
+# %bb.10:                               # %x_l45.i106
+                                        #   in Loop: Header=BB0_9 Depth=1
+	cmpq	$23, %rcx
+	jae	.LBB0_46
+# %bb.11:                               # %x_l47.i108
+                                        #   in Loop: Header=BB0_9 Depth=1
+	movq	8(%rdi), %rdx
+	cmpq	$102, (%rdx,%rcx,8)
+	jne	.LBB0_12
+# %bb.4:                                # %x_l41.i120
+                                        #   in Loop: Header=BB0_9 Depth=1
 	incq	%rcx
 	movq	%rcx, (%rax)
-	cmpq	$0, 16(%rsi)
-	je	.LBB0_62
-# %bb.11:                               # %x_l9.i.i174
-                                        #   in Loop: Header=BB0_6 Depth=1
 	movq	8(%rsi), %rcx
 	movq	(%rcx), %rdx
-	cmpq	16(%rdi), %rdx
-	jae	.LBB0_63
-# %bb.12:                               # %x_l11.i.i182
-                                        #   in Loop: Header=BB0_6 Depth=1
+	cmpq	$23, %rdx
+	jae	.LBB0_43
+# %bb.5:                                # %x_l11.i.i125
+                                        #   in Loop: Header=BB0_9 Depth=1
 	movq	8(%rdi), %rax
 	movq	(%rax,%rdx,8), %rax
 	incq	%rdx
 	movq	%rdx, (%rcx)
 	cmpq	$103, %rax
-	jne	.LBB0_16
-# %bb.13:                               # %x_l13.i.i197
-                                        #   in Loop: Header=BB0_6 Depth=1
+	jne	.LBB0_8
+# %bb.6:                                # %x_l13.i.i140
+                                        #   in Loop: Header=BB0_9 Depth=1
 	movq	%rdi, %rcx
 	movq	%rsi, %rdx
 	callq	x_fn_parse_5Fsum
-	cmpq	$0, 16(%rsi)
-	je	.LBB0_64
-# %bb.14:                               # %x_l21.i.i202
-                                        #   in Loop: Header=BB0_6 Depth=1
 	movq	8(%rsi), %rcx
 	movq	(%rcx), %rdx
 	incq	%rdx
-	jo	.LBB0_65
-# %bb.15:                               # %x_l25.i.i208
-                                        #   in Loop: Header=BB0_6 Depth=1
+	jo	.LBB0_44
+# %bb.7:                                # %x_l25.i.i148
+                                        #   in Loop: Header=BB0_9 Depth=1
 	movq	%rdx, (%rcx)
-	jmp	.LBB0_16
+	jmp	.LBB0_8
 	.p2align	4
-.LBB0_41:                               # %x_fn_parse_5Fterm.exit118
-                                        #   in Loop: Header=BB0_19 Depth=1
+.LBB0_27:                               # %x_fn_parse_5Fterm.exit85
+                                        #   in Loop: Header=BB0_12 Depth=1
 	addq	%r14, %rbx
-	jo	.LBB0_42
-.LBB0_19:                               # %x_l49.preheader
+	jo	.LBB0_47
+.LBB0_28:                               # %bb6
+                                        #   in Loop: Header=BB0_12 Depth=1
+	cmpq	$23, %rcx
+	jae	.LBB0_14
+.LBB0_12:                               # %x_l53
                                         # =>This Loop Header: Depth=1
-                                        #     Child Loop BB0_49 Depth 2
-                                        #     Child Loop BB0_29 Depth 2
-	cmpq	%rdx, %rcx
-	jae	.LBB0_22
-# %bb.20:                               # %x_l53
-                                        #   in Loop: Header=BB0_19 Depth=1
+                                        #     Child Loop BB0_38 Depth 2
+                                        #     Child Loop BB0_24 Depth 2
 	movq	8(%rdi), %rdx
 	movq	(%rdx,%rcx,8), %rdx
 	cmpq	$100, %rdx
-	je	.LBB0_23
-# %bb.21:                               # %x_l53
-                                        #   in Loop: Header=BB0_19 Depth=1
+	je	.LBB0_15
+# %bb.13:                               # %x_l53
+                                        #   in Loop: Header=BB0_12 Depth=1
 	cmpq	$101, %rdx
-	jne	.LBB0_22
-# %bb.43:                               # %x_l67
-                                        #   in Loop: Header=BB0_19 Depth=1
+	jne	.LBB0_14
+# %bb.29:                               # %x_l67
+                                        #   in Loop: Header=BB0_12 Depth=1
 	incq	%rcx
 	movq	%rcx, (%rax)
-	cmpq	$0, 16(%rsi)
-	je	.LBB0_62
-# %bb.44:                               # %x_l9.i6.i
-                                        #   in Loop: Header=BB0_19 Depth=1
 	movq	8(%rsi), %rax
 	movq	(%rax), %rcx
-	cmpq	16(%rdi), %rcx
-	jae	.LBB0_63
-# %bb.45:                               # %x_l11.i14.i
-                                        #   in Loop: Header=BB0_19 Depth=1
+	cmpq	$23, %rcx
+	jae	.LBB0_43
+# %bb.30:                               # %x_l11.i7.i
+                                        #   in Loop: Header=BB0_12 Depth=1
 	movq	8(%rdi), %rdx
 	movq	(%rdx,%rcx,8), %r14
 	incq	%rcx
 	movq	%rcx, (%rax)
 	cmpq	$103, %r14
-	jne	.LBB0_49
-# %bb.46:                               # %x_l13.i23.i
-                                        #   in Loop: Header=BB0_19 Depth=1
+	jne	.LBB0_38
+# %bb.31:                               # %x_l13.i16.i
+                                        #   in Loop: Header=BB0_12 Depth=1
 	movq	%rdi, %rcx
 	movq	%rsi, %rdx
 	callq	x_fn_parse_5Fsum
-	cmpq	$0, 16(%rsi)
-	je	.LBB0_64
-# %bb.47:                               # %x_l21.i28.i
-                                        #   in Loop: Header=BB0_19 Depth=1
 	movq	%rax, %r14
 	movq	8(%rsi), %rax
 	movq	(%rax), %rcx
 	incq	%rcx
-	jo	.LBB0_65
-# %bb.48:                               # %x_l25.i34.i
-                                        #   in Loop: Header=BB0_19 Depth=1
+	jo	.LBB0_44
+# %bb.32:                               # %x_l25.i24.i
+                                        #   in Loop: Header=BB0_12 Depth=1
 	movq	%rcx, (%rax)
-	jmp	.LBB0_49
+	jmp	.LBB0_38
 	.p2align	4
-.LBB0_59:                               # %x_fn_parse_5Ffactor.exit.i
-                                        #   in Loop: Header=BB0_49 Depth=2
+.LBB0_37:                               # %x_fn_parse_5Ffactor.exit.i
+                                        #   in Loop: Header=BB0_38 Depth=2
 	imulq	%rax, %r14
-	jo	.LBB0_40
-.LBB0_49:                               # %x_fn_parse_5Ffactor.exit38.i
-                                        #   Parent Loop BB0_19 Depth=1
+	jo	.LBB0_45
+.LBB0_38:                               # %x_l43.i
+                                        #   Parent Loop BB0_12 Depth=1
                                         # =>  This Inner Loop Header: Depth=2
-	cmpq	$0, 16(%rsi)
-	je	.LBB0_17
-# %bb.50:                               # %x_l33.i
-                                        #   in Loop: Header=BB0_49 Depth=2
 	movq	8(%rsi), %rax
 	movq	(%rax), %rcx
-	movq	16(%rdi), %rdx
-	cmpq	%rdx, %rcx
-	jge	.LBB0_60
-# %bb.51:                               # %x_l45.i
-                                        #   in Loop: Header=BB0_49 Depth=2
-	jae	.LBB0_9
-# %bb.52:                               # %x_l47.i
-                                        #   in Loop: Header=BB0_49 Depth=2
-	movq	8(%rdi), %r8
-	cmpq	$102, (%r8,%rcx,8)
-	jne	.LBB0_60
-# %bb.53:                               # %x_l41.i
-                                        #   in Loop: Header=BB0_49 Depth=2
-	incq	%rcx
-	movq	%rcx, (%rax)
-	cmpq	$0, 16(%rsi)
-	je	.LBB0_62
-# %bb.54:                               # %x_l9.i.i
-                                        #   in Loop: Header=BB0_49 Depth=2
-	movq	8(%rsi), %rcx
-	movq	(%rcx), %rdx
-	cmpq	16(%rdi), %rdx
-	jae	.LBB0_63
-# %bb.55:                               # %x_l11.i.i
-                                        #   in Loop: Header=BB0_49 Depth=2
-	movq	8(%rdi), %rax
-	movq	(%rax,%rdx,8), %rax
-	incq	%rdx
-	movq	%rdx, (%rcx)
-	cmpq	$103, %rax
-	jne	.LBB0_59
-# %bb.56:                               # %x_l13.i.i
-                                        #   in Loop: Header=BB0_49 Depth=2
-	movq	%rdi, %rcx
-	movq	%rsi, %rdx
-	callq	x_fn_parse_5Fsum
-	cmpq	$0, 16(%rsi)
-	je	.LBB0_64
-# %bb.57:                               # %x_l21.i.i
-                                        #   in Loop: Header=BB0_49 Depth=2
-	movq	8(%rsi), %rcx
-	movq	(%rcx), %rdx
-	incq	%rdx
-	jo	.LBB0_65
-# %bb.58:                               # %x_l25.i.i
-                                        #   in Loop: Header=BB0_49 Depth=2
-	movq	%rdx, (%rcx)
-	jmp	.LBB0_59
-	.p2align	4
-.LBB0_23:                               # %x_l57
-                                        #   in Loop: Header=BB0_19 Depth=1
-	incq	%rcx
-	movq	%rcx, (%rax)
-	cmpq	$0, 16(%rsi)
-	je	.LBB0_62
-# %bb.24:                               # %x_l9.i6.i10
-                                        #   in Loop: Header=BB0_19 Depth=1
-	movq	8(%rsi), %rax
-	movq	(%rax), %rcx
-	cmpq	16(%rdi), %rcx
-	jae	.LBB0_63
-# %bb.25:                               # %x_l11.i14.i18
-                                        #   in Loop: Header=BB0_19 Depth=1
+	cmpq	$22, %rcx
+	jg	.LBB0_41
+# %bb.39:                               # %x_l45.i
+                                        #   in Loop: Header=BB0_38 Depth=2
+	cmpq	$23, %rcx
+	jae	.LBB0_46
+# %bb.40:                               # %x_l47.i
+                                        #   in Loop: Header=BB0_38 Depth=2
 	movq	8(%rdi), %rdx
-	movq	(%rdx,%rcx,8), %r14
-	incq	%rcx
-	movq	%rcx, (%rax)
-	cmpq	$103, %r14
-	jne	.LBB0_29
-# %bb.26:                               # %x_l13.i23.i103
-                                        #   in Loop: Header=BB0_19 Depth=1
-	movq	%rdi, %rcx
-	movq	%rsi, %rdx
-	callq	x_fn_parse_5Fsum
-	cmpq	$0, 16(%rsi)
-	je	.LBB0_64
-# %bb.27:                               # %x_l21.i28.i108
-                                        #   in Loop: Header=BB0_19 Depth=1
-	movq	%rax, %r14
-	movq	8(%rsi), %rax
-	movq	(%rax), %rcx
-	incq	%rcx
-	jo	.LBB0_65
-# %bb.28:                               # %x_l25.i34.i114
-                                        #   in Loop: Header=BB0_19 Depth=1
-	movq	%rcx, (%rax)
-	jmp	.LBB0_29
-	.p2align	4
-.LBB0_39:                               # %x_fn_parse_5Ffactor.exit.i78
-                                        #   in Loop: Header=BB0_29 Depth=2
-	imulq	%rax, %r14
-	jo	.LBB0_40
-.LBB0_29:                               # %x_fn_parse_5Ffactor.exit38.i26
-                                        #   Parent Loop BB0_19 Depth=1
-                                        # =>  This Inner Loop Header: Depth=2
-	cmpq	$0, 16(%rsi)
-	je	.LBB0_17
-# %bb.30:                               # %x_l33.i33
-                                        #   in Loop: Header=BB0_29 Depth=2
-	movq	8(%rsi), %rax
-	movq	(%rax), %rcx
-	movq	16(%rdi), %rdx
-	cmpq	%rdx, %rcx
-	jge	.LBB0_41
-# %bb.31:                               # %x_l45.i40
-                                        #   in Loop: Header=BB0_29 Depth=2
-	jae	.LBB0_9
-# %bb.32:                               # %x_l47.i43
-                                        #   in Loop: Header=BB0_29 Depth=2
-	movq	8(%rdi), %r8
-	cmpq	$102, (%r8,%rcx,8)
+	cmpq	$102, (%rdx,%rcx,8)
 	jne	.LBB0_41
-# %bb.33:                               # %x_l41.i58
-                                        #   in Loop: Header=BB0_29 Depth=2
+# %bb.33:                               # %x_l41.i
+                                        #   in Loop: Header=BB0_38 Depth=2
 	incq	%rcx
 	movq	%rcx, (%rax)
-	cmpq	$0, 16(%rsi)
-	je	.LBB0_62
-# %bb.34:                               # %x_l9.i.i62
-                                        #   in Loop: Header=BB0_29 Depth=2
 	movq	8(%rsi), %rcx
 	movq	(%rcx), %rdx
-	cmpq	16(%rdi), %rdx
-	jae	.LBB0_63
-# %bb.35:                               # %x_l11.i.i70
-                                        #   in Loop: Header=BB0_29 Depth=2
+	cmpq	$23, %rdx
+	jae	.LBB0_43
+# %bb.34:                               # %x_l11.i.i
+                                        #   in Loop: Header=BB0_38 Depth=2
 	movq	8(%rdi), %rax
 	movq	(%rax,%rdx,8), %rax
 	incq	%rdx
 	movq	%rdx, (%rcx)
 	cmpq	$103, %rax
-	jne	.LBB0_39
-# %bb.36:                               # %x_l13.i.i85
-                                        #   in Loop: Header=BB0_29 Depth=2
+	jne	.LBB0_37
+# %bb.35:                               # %x_l13.i.i
+                                        #   in Loop: Header=BB0_38 Depth=2
 	movq	%rdi, %rcx
 	movq	%rsi, %rdx
 	callq	x_fn_parse_5Fsum
-	cmpq	$0, 16(%rsi)
-	je	.LBB0_64
-# %bb.37:                               # %x_l21.i.i90
-                                        #   in Loop: Header=BB0_29 Depth=2
 	movq	8(%rsi), %rcx
 	movq	(%rcx), %rdx
 	incq	%rdx
-	jo	.LBB0_65
-# %bb.38:                               # %x_l25.i.i96
-                                        #   in Loop: Header=BB0_29 Depth=2
+	jo	.LBB0_44
+# %bb.36:                               # %x_l25.i.i
+                                        #   in Loop: Header=BB0_38 Depth=2
 	movq	%rdx, (%rcx)
-	jmp	.LBB0_39
+	jmp	.LBB0_37
 	.p2align	4
-.LBB0_60:                               # %x_fn_parse_5Fterm.exit
-                                        #   in Loop: Header=BB0_19 Depth=1
+.LBB0_15:                               # %x_l57
+                                        #   in Loop: Header=BB0_12 Depth=1
+	incq	%rcx
+	movq	%rcx, (%rax)
+	movq	8(%rsi), %rax
+	movq	(%rax), %rcx
+	cmpq	$23, %rcx
+	jae	.LBB0_43
+# %bb.16:                               # %x_l11.i7.i11
+                                        #   in Loop: Header=BB0_12 Depth=1
+	movq	8(%rdi), %rdx
+	movq	(%rdx,%rcx,8), %r14
+	incq	%rcx
+	movq	%rcx, (%rax)
+	cmpq	$103, %r14
+	jne	.LBB0_24
+# %bb.17:                               # %x_l13.i16.i74
+                                        #   in Loop: Header=BB0_12 Depth=1
+	movq	%rdi, %rcx
+	movq	%rsi, %rdx
+	callq	x_fn_parse_5Fsum
+	movq	%rax, %r14
+	movq	8(%rsi), %rax
+	movq	(%rax), %rcx
+	incq	%rcx
+	jo	.LBB0_44
+# %bb.18:                               # %x_l25.i24.i82
+                                        #   in Loop: Header=BB0_12 Depth=1
+	movq	%rcx, (%rax)
+	jmp	.LBB0_24
+	.p2align	4
+.LBB0_23:                               # %x_fn_parse_5Ffactor.exit.i54
+                                        #   in Loop: Header=BB0_24 Depth=2
+	imulq	%rax, %r14
+	jo	.LBB0_45
+.LBB0_24:                               # %x_l43.i58
+                                        #   Parent Loop BB0_12 Depth=1
+                                        # =>  This Inner Loop Header: Depth=2
+	movq	8(%rsi), %rax
+	movq	(%rax), %rcx
+	cmpq	$22, %rcx
+	jg	.LBB0_27
+# %bb.25:                               # %x_l45.i27
+                                        #   in Loop: Header=BB0_24 Depth=2
+	cmpq	$23, %rcx
+	jae	.LBB0_46
+# %bb.26:                               # %x_l47.i29
+                                        #   in Loop: Header=BB0_24 Depth=2
+	movq	8(%rdi), %rdx
+	cmpq	$102, (%rdx,%rcx,8)
+	jne	.LBB0_27
+# %bb.19:                               # %x_l41.i41
+                                        #   in Loop: Header=BB0_24 Depth=2
+	incq	%rcx
+	movq	%rcx, (%rax)
+	movq	8(%rsi), %rcx
+	movq	(%rcx), %rdx
+	cmpq	$23, %rdx
+	jae	.LBB0_43
+# %bb.20:                               # %x_l11.i.i46
+                                        #   in Loop: Header=BB0_24 Depth=2
+	movq	8(%rdi), %rax
+	movq	(%rax,%rdx,8), %rax
+	incq	%rdx
+	movq	%rdx, (%rcx)
+	cmpq	$103, %rax
+	jne	.LBB0_23
+# %bb.21:                               # %x_l13.i.i61
+                                        #   in Loop: Header=BB0_24 Depth=2
+	movq	%rdi, %rcx
+	movq	%rsi, %rdx
+	callq	x_fn_parse_5Fsum
+	movq	8(%rsi), %rcx
+	movq	(%rcx), %rdx
+	incq	%rdx
+	jo	.LBB0_44
+# %bb.22:                               # %x_l25.i.i69
+                                        #   in Loop: Header=BB0_24 Depth=2
+	movq	%rdx, (%rcx)
+	jmp	.LBB0_23
+	.p2align	4
+.LBB0_41:                               # %x_fn_parse_5Fterm.exit
+                                        #   in Loop: Header=BB0_12 Depth=1
 	subq	%r14, %rbx
-	jno	.LBB0_19
-# %bb.61:                               # %x_l72
+	jno	.LBB0_28
+# %bb.42:                               # %x_l72
 	leaq	.L.c2(%rip), %rax
 	movq	%rax, 32(%rsp)
 	leaq	.L.c0(%rip), %rcx
@@ -352,7 +294,7 @@ x_fn_parse_5Fsum:                       # @x_fn_parse_5Fsum
 	movl	$45, %r8d
 	movl	$21, %r9d
 	callq	x_fault
-.LBB0_22:                               # %common.ret
+.LBB0_14:                               # %common.ret
 	movq	%rbx, %rax
 	.seh_startepilogue
 	addq	$40, %rsp
@@ -362,23 +304,7 @@ x_fn_parse_5Fsum:                       # @x_fn_parse_5Fsum
 	popq	%r14
 	.seh_endepilogue
 	retq
-.LBB0_17:                               # %x_l32.i214
-	leaq	.L.c2(%rip), %rax
-	movq	%rax, 32(%rsp)
-	leaq	.L.c3(%rip), %rcx
-	leaq	.L.c4(%rip), %rdx
-	movl	$26, %r8d
-	movl	$11, %r9d
-	callq	x_fault
-.LBB0_62:                               # %x_l8.i37.i229
-	leaq	.L.c2(%rip), %rax
-	movq	%rax, 32(%rsp)
-	leaq	.L.c3(%rip), %rcx
-	leaq	.L.c4(%rip), %rdx
-	movl	$12, %r8d
-	movl	$17, %r9d
-	callq	x_fault
-.LBB0_63:                               # %x_l10.i13.i129
+.LBB0_43:                               # %x_l10.i26.i163
 	leaq	.L.c2(%rip), %rax
 	movq	%rax, 32(%rsp)
 	leaq	.L.c3(%rip), %rcx
@@ -386,7 +312,7 @@ x_fn_parse_5Fsum:                       # @x_fn_parse_5Fsum
 	movl	$13, %r8d
 	movl	$17, %r9d
 	callq	x_fault
-.LBB0_40:                               # %x_l42.i196
+.LBB0_45:                               # %x_l42.i139
 	leaq	.L.c2(%rip), %rax
 	movq	%rax, 32(%rsp)
 	leaq	.L.c0(%rip), %rcx
@@ -394,7 +320,7 @@ x_fn_parse_5Fsum:                       # @x_fn_parse_5Fsum
 	movl	$29, %r8d
 	movl	$17, %r9d
 	callq	x_fault
-.LBB0_9:                                # %x_l46.i154
+.LBB0_46:                               # %x_l46.i152
 	leaq	.L.c2(%rip), %rax
 	movq	%rax, 32(%rsp)
 	leaq	.L.c3(%rip), %rcx
@@ -402,15 +328,7 @@ x_fn_parse_5Fsum:                       # @x_fn_parse_5Fsum
 	movl	$26, %r8d
 	movl	$36, %r9d
 	callq	x_fault
-.LBB0_64:                               # %x_l18.i36.i228
-	leaq	.L.c2(%rip), %rax
-	movq	%rax, 32(%rsp)
-	leaq	.L.c3(%rip), %rcx
-	leaq	.L.c4(%rip), %rdx
-	movl	$17, %r8d
-	movl	$9, %r9d
-	callq	x_fault
-.LBB0_65:                               # %x_l22.i35.i227
+.LBB0_44:                               # %x_l22.i25.i162
 	leaq	.L.c2(%rip), %rax
 	movq	%rax, 32(%rsp)
 	leaq	.L.c0(%rip), %rcx
@@ -418,7 +336,7 @@ x_fn_parse_5Fsum:                       # @x_fn_parse_5Fsum
 	movl	$17, %r8d
 	movl	$18, %r9d
 	callq	x_fault
-.LBB0_42:                               # %x_l62
+.LBB0_47:                               # %x_l62
 	leaq	.L.c2(%rip), %rax
 	movq	%rax, 32(%rsp)
 	leaq	.L.c0(%rip), %rcx
@@ -457,7 +375,7 @@ main:                                   # @main
 	.seh_endprologue
 	callq	x_set_args
 	leaq	.L.c2(%rip), %rsi
-	xorl	%r15d, %r15d
+	xorl	%r14d, %r14d
 	movl	$54, %edx
 	movl	$28, %r8d
 	xorl	%ecx, %ecx
@@ -469,12 +387,12 @@ main:                                   # @main
 	testq	%rax, %rax
 	jle	.LBB1_7
 # %bb.1:                                # %bb2.i.i.preheader
-	xorl	%r15d, %r15d
+	xorl	%r14d, %r14d
 	xorl	%ebx, %ebx
 	.p2align	4
 .LBB1_3:                                # %bb2.i.i
                                         # =>This Inner Loop Header: Depth=1
-	imulq	$10, %r15, %r15
+	imulq	$10, %r14, %r14
 	jo	.LBB1_6
 # %bb.4:                                # %x_l1.i.i
                                         #   in Loop: Header=BB1_3 Depth=1
@@ -490,10 +408,10 @@ main:                                   # @main
 	movq	%rsi, %r9
 	callq	x_ord
 	addq	$-48, %rax
-	jo	.LBB1_16
+	jo	.LBB1_14
 # %bb.5:                                # %x_l3.i.i
                                         #   in Loop: Header=BB1_3 Depth=1
-	addq	%rax, %r15
+	addq	%rax, %r14
 	jo	.LBB1_6
 # %bb.2:                                # %bb1.i.i
                                         #   in Loop: Header=BB1_3 Depth=1
@@ -531,25 +449,22 @@ main:                                   # @main
 	movq	$102, 240(%rsp)
 	movq	$9, 248(%rsp)
 	movq	$104, 256(%rsp)
-	testq	%r15, %r15
+	testq	%r14, %r14
 	jle	.LBB1_8
-# %bb.10:                               # %bb2.lr.ph.i
-	leaq	304(%rsp), %r12
-	xorl	%edi, %edi
-	movabsq	$2049638230412172402, %r13      # imm = 0x1C71C71C71C71C72
-	leaq	40(%rsp), %rbx
-	leaq	264(%rsp), %r14
+# %bb.10:                               # %x_l82.lr.ph.i
+	leaq	304(%rsp), %r15
+	xorl	%eax, %eax
+	movabsq	$2049638230412172402, %r12      # imm = 0x1C71C71C71C71C72
+	leaq	40(%rsp), %rdi
+	leaq	264(%rsp), %rbx
 	.p2align	4
-.LBB1_12:                               # %bb2.i
+.LBB1_12:                               # %x_l82.i
                                         # =>This Inner Loop Header: Depth=1
-	cmpq	$2, 56(%rsp)
-	jbe	.LBB1_17
-# %bb.13:                               # %x_l86.i
-                                        #   in Loop: Header=BB1_12 Depth=1
+	movq	%rax, %r13
 	movq	48(%rsp), %r8
 	movq	16(%r8), %rcx
 	movq	%rcx, %rax
-	imulq	%r13
+	imulq	%r12
 	movq	%rdx, %rax
 	shrq	$63, %rax
 	addq	%rdx, %rax
@@ -558,14 +473,10 @@ main:                                   # @main
 	addq	%rcx, %rax
 	incq	%rax
 	movq	%rax, 16(%r8)
-	cmpq	$17, 56(%rsp)
-	jbe	.LBB1_18
-# %bb.14:                               # %x_l99.i
-                                        #   in Loop: Header=BB1_12 Depth=1
 	movq	48(%rsp), %r8
 	movq	136(%r8), %rcx
 	movq	%rcx, %rax
-	imulq	%r13
+	imulq	%r12
 	movq	%rdx, %rax
 	shrq	$63, %rax
 	addq	%rdx, %rax
@@ -575,24 +486,24 @@ main:                                   # @main
 	incq	%rax
 	movq	%rax, 136(%r8)
 	movl	$6, 264(%rsp)
-	movq	%r12, 272(%rsp)
+	movq	%r15, 272(%rsp)
 	movq	$1, 280(%rsp)
 	movq	$4, 288(%rsp)
 	movq	$0, 304(%rsp)
-	movq	%rbx, %rcx
-	movq	%r14, %rdx
+	movq	%rdi, %rcx
+	movq	%rbx, %rdx
 	callq	x_fn_parse_5Fsum
-	addq	%rax, %rdi
-	jo	.LBB1_15
+	addq	%r13, %rax
+	jo	.LBB1_13
 # %bb.11:                               # %bb1.i
                                         #   in Loop: Header=BB1_12 Depth=1
-	decq	%r15
+	decq	%r14
 	jne	.LBB1_12
 	jmp	.LBB1_9
 .LBB1_8:
-	xorl	%edi, %edi
+	xorl	%eax, %eax
 .LBB1_9:                                # %x_fn_main.exit
-	movq	%rdi, %rcx
+	movq	%rax, %rcx
 	callq	x_print_i64
 	xorl	%eax, %eax
 	.seh_startepilogue
@@ -613,28 +524,14 @@ main:                                   # @main
 	movl	$5, %r8d
 	movl	$17, %r9d
 	callq	x_fault
-.LBB1_16:                               # %x_l2.i.i
+.LBB1_14:                               # %x_l2.i.i
 	movq	%rsi, 32(%rsp)
 	leaq	.L.c0(%rip), %rcx
 	leaq	.L.c1(%rip), %rdx
 	movl	$5, %r8d
 	movl	$31, %r9d
 	callq	x_fault
-.LBB1_17:                               # %x_l74.i
-	movq	%rsi, 32(%rsp)
-	leaq	.L.c3(%rip), %rcx
-	leaq	.L.c4(%rip), %rdx
-	movl	$59, %r8d
-	movl	$9, %r9d
-	callq	x_fault
-.LBB1_18:                               # %x_l87.i
-	movq	%rsi, 32(%rsp)
-	leaq	.L.c3(%rip), %rcx
-	leaq	.L.c4(%rip), %rdx
-	movl	$60, %r8d
-	movl	$9, %r9d
-	callq	x_fault
-.LBB1_15:                               # %x_l100.i
+.LBB1_13:                               # %x_l100.i
 	movq	%rsi, 32(%rsp)
 	leaq	.L.c0(%rip), %rcx
 	leaq	.L.c1(%rip), %rdx

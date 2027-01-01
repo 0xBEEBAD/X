@@ -961,6 +961,221 @@ fn main() i64 {
             self.assertEqual((native["returncode"], native["stdout"], native["stderr"]),
                              (0, expected, ""), opt)
 
+    def test_constant_i64_array_lengths_preserve_semantics(self) -> None:
+        source = r'''fn len_of(xs: [i64]) i64 {
+    return len(xs)
+}
+
+fn print_first_and_len(xs: [i64]) i64 {
+    print(xs[0])
+    return len(xs)
+}
+
+fn push_unrelated_then_call(xs: [i64]) i64 {
+    var scratch = [100]
+    push(scratch, 200)
+    return print_first_and_len(xs)
+}
+
+fn grow(xs: [i64]) i64 {
+    push(xs, 9)
+    return len(xs)
+}
+
+fn countdown(xs: [i64], n: i64) i64 {
+    if n == 0 {
+        return len(xs) + xs[1]
+    }
+    return xs[0] + countdown(xs, n - 1)
+}
+
+fn branch_lengths(xs: [i64], n: i64) i64 {
+    if n == 0 {
+        return len(xs) + xs[0]
+    }
+    if n == 1 {
+        return branch_lengths([8, 9], 0) + branch_lengths(xs, 0)
+    }
+    return len(xs)
+}
+
+fn alias_len(xs: [i64]) i64 {
+    let y = xs
+    return len(y) + xs[0]
+}
+
+fn mutate_base(xs: [i64]) i64 {
+    return len(xs) + xs[0]
+}
+
+fn mutate_mid(xs: [i64]) i64 {
+    xs[1] = xs[1] + 10
+    return mutate_base(xs)
+}
+
+fn chain_base(xs: [i64]) i64 {
+    print(len(xs))
+    return xs[0]
+}
+
+fn chain_mid(xs: [i64]) i64 {
+    return chain_base(xs)
+}
+
+fn make_pair() [i64] {
+    return [1, 2]
+}
+
+fn take_len(xs: [i64]) i64 {
+    return len(xs)
+}
+
+fn main() i64 {
+    // 1. Literal arguments of two different lengths stay independent per call.
+    print(len_of([1, 2]))
+    print(len_of([1, 2, 3]))
+    print(len_of([4, 5]))
+
+    // 2. A fixed-literal caller and an unknown-parameter caller share one function.
+    print(print_first_and_len([1, 2, 3]))
+    print(push_unrelated_then_call([9]))
+
+    // 3. push on a parameter array invalidates the literal's constant length.
+    var grown = [1, 2]
+    print(grow(grown))
+    print(len(grown))
+    print(grown)
+
+    // 4. Recursive calls keep the constant length of the passed literal.
+    print(countdown([5, 6, 7], 2))
+
+    // 5. Recursive branches with different literal lengths keep their own lengths.
+    print(branch_lengths([1, 2, 3], 1))
+
+    // 7. A zero-length typed local keeps length 0 through a call.
+    let empty_len: [i64] = []
+    print(len_of(empty_len))
+
+    // 8. Aliases and pushes between calls keep lengths dynamic.
+    var alias_source = [1, 2, 3]
+    print(alias_len(alias_source))
+    push(alias_source, 4)
+    print(alias_len(alias_source))
+
+    // 9. Propagation through nested calls survives element mutation.
+    let mutate_source = [1, 2, 3, 4]
+    print(mutate_mid(mutate_source))
+    print(mutate_source)
+
+    // 10. Two stack literals of different lengths through one len function.
+    let ten_a = [1, 2]
+    let ten_b = [3, 4, 5]
+    print(len_of(ten_a) + len_of(ten_b))
+    print(len(ten_a))
+
+    // 11. A fixed-length stack literal through a call chain with no push.
+    print(chain_mid([10, 20, 30, 40]))
+
+    // 12. A returned heap array stays dynamic across push and later calls.
+    var made = make_pair()
+    print(take_len(made))
+    push(made, 3)
+    print(take_len(made))
+    return 0
+}
+'''
+        expected = (
+            "2\n"
+            "3\n"
+            "2\n"
+            "1\n"
+            "3\n"
+            "9\n"
+            "1\n"
+            "3\n"
+            "3\n"
+            "[1, 2, 9]\n"
+            "19\n"
+            "14\n"
+            "0\n"
+            "4\n"
+            "5\n"
+            "5\n"
+            "[1, 12, 3, 4]\n"
+            "5\n"
+            "2\n"
+            "4\n"
+            "10\n"
+            "2\n"
+            "3\n"
+        )
+        result = self.run_case({"main.x": source})
+        self.assertEqual(result["reference"]["kind"], "ok")
+        self.assertEqual(result["reference"]["output"], expected)
+        for opt in ("0", "2"):
+            native = result["native"][opt]
+            self.assertEqual((native["returncode"], native["stdout"], native["stderr"]),
+                             (0, expected, ""), opt)
+
+        # 6. Static-length out-of-bounds must still fault like the reference.
+        fault_source = r'''fn at(xs: [i64], index: i64) i64 {
+    return xs[index]
+}
+
+fn main() i64 {
+    return at([10, 20, 30], 3)
+}
+'''
+        fault = self.run_case({"main.x": fault_source})
+        self.assertEqual(fault["reference"]["kind"], "fault")
+        self.assertEqual(fault["reference"]["fault"][3], "X-INDEX-BOUNDS")
+        self.assertEqual(fault["reference"]["output"], "")
+        expected_diagnostic = format_diagnostic(fault["reference"]["fault"])
+        for opt in ("0", "2"):
+            native = fault["native"][opt]
+            self.assertEqual(native["returncode"], 1, opt)
+            self.assertEqual(native["stdout"], "", opt)
+            self.assertEqual(native["stderr"], expected_diagnostic, opt)
+
+        empty_fault_source = r'''fn at(xs: [i64], index: i64) i64 {
+    return xs[index]
+}
+
+fn main() i64 {
+    let xs: [i64] = []
+    return at(xs, 0)
+}
+'''
+        empty_fault = self.run_case({"main.x": empty_fault_source})
+        self.assertEqual(empty_fault["reference"]["kind"], "fault")
+        self.assertEqual(empty_fault["reference"]["fault"][3], "X-INDEX-BOUNDS")
+        self.assertEqual(empty_fault["reference"]["output"], "")
+        empty_diagnostic = format_diagnostic(empty_fault["reference"]["fault"])
+        for opt in ("0", "2"):
+            native = empty_fault["native"][opt]
+            self.assertEqual(native["returncode"], 1, opt)
+            self.assertEqual(native["stdout"], "", opt)
+            self.assertEqual(native["stderr"], empty_diagnostic, opt)
+
+        negative_fault_source = r'''fn at(xs: [i64], index: i64) i64 {
+    return xs[index]
+}
+
+fn main() i64 {
+    return at([10, 20, 30], -1)
+}
+'''
+        negative_fault = self.run_case({"main.x": negative_fault_source})
+        self.assertEqual(negative_fault["reference"]["kind"], "fault")
+        self.assertEqual(negative_fault["reference"]["fault"][3], "X-INDEX-BOUNDS")
+        self.assertEqual(negative_fault["reference"]["output"], "")
+        negative_diagnostic = format_diagnostic(negative_fault["reference"]["fault"])
+        for opt in ("0", "2"):
+            native = negative_fault["native"][opt]
+            self.assertEqual(native["returncode"], 1, opt)
+            self.assertEqual(native["stdout"], "", opt)
+            self.assertEqual(native["stderr"], negative_diagnostic, opt)
+
     def test_strings_files_and_arguments(self) -> None:
         result = self.run_case({"main.x": STRINGS_IO_ARGS}, args=("alpha", "beta"))
         self.assertEqual(result["reference"]["kind"], "ok")

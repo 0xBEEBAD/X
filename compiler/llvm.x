@@ -16,10 +16,14 @@ record EmitState(
     entry_allocas: [str],
     param_flags: [i64],
     param_base: [i64],
-    stack_dests: [i64]
+    stack_dests: [i64],
+    lengths: [i64],
+    length_bases: [i64],
+    slot_lengths: [i64]
 )
 
-fn new_state(program: CoreProgram, param_flags: [i64], param_base: [i64]) EmitState {
+fn new_state(program: CoreProgram, param_flags: [i64], param_base: [i64],
+             lengths: [i64], length_bases: [i64]) EmitState {
     return EmitState(
         lines: [],
         globals: [],
@@ -36,7 +40,10 @@ fn new_state(program: CoreProgram, param_flags: [i64], param_base: [i64]) EmitSt
         entry_allocas: [],
         param_flags: param_flags,
         param_base: param_base,
-        stack_dests: []
+        stack_dests: [],
+        lengths: lengths,
+        length_bases: length_bases,
+        slot_lengths: []
     )
 }
 
@@ -48,7 +55,7 @@ fn emit_global(state: EmitState, text: str) void {
     push(state.globals, text + "\n")
 }
 
-fn child_emit_state(state: EmitState, stack_dests: [i64]) EmitState {
+fn child_emit_state(state: EmitState, stack_dests: [i64], slot_lengths: [i64]) EmitState {
     return EmitState(
         lines: [],
         globals: state.globals,
@@ -65,7 +72,10 @@ fn child_emit_state(state: EmitState, stack_dests: [i64]) EmitState {
         entry_allocas: [],
         param_flags: state.param_flags,
         param_base: state.param_base,
-        stack_dests: stack_dests
+        stack_dests: stack_dests,
+        lengths: state.lengths,
+        length_bases: state.length_bases,
+        slot_lengths: slot_lengths
     )
 }
 
@@ -701,6 +711,317 @@ fn compute_stack_dests(program: CoreProgram, func: CoreFunction,
     return dests
 }
 
+record LengthSummary(lengths: [i64], base: [i64])
+
+fn slot_base_for(program: CoreProgram) [i64] {
+    var base: [i64] = []
+    push(base, 0)
+    var i = 0
+    while i < len(program.functions) {
+        push(base, base[i] + len(program.functions[i].slots))
+        i = i + 1
+    }
+    return base
+}
+
+fn negative_values(count: i64) [i64] {
+    var values: [i64] = []
+    var i = 0
+    while i < count {
+        push(values, -1)
+        i = i + 1
+    }
+    return values
+}
+
+fn call_user_name(op: CoreOp) str {
+    return match op {
+        CoreOp.CallUser(name, arguments) => name,
+        _ => ""
+    }
+}
+
+fn call_user_arguments(op: CoreOp) [i64] {
+    return match op {
+        CoreOp.CallUser(name, arguments) => arguments,
+        _ => []
+    }
+}
+
+fn op_may_push_array(program: CoreProgram, op: CoreOp, push_flags: [i64]) bool {
+    return match op {
+        CoreOp.ArrayPush(array, value) => true,
+        CoreOp.ForeignI64(name, arguments) => true,
+        CoreOp.CallUser(name, arguments) => call_may_push_array(program, name, push_flags),
+        _ => false
+    }
+}
+
+fn call_may_push_array(program: CoreProgram, name: str, push_flags: [i64]) bool {
+    let index = find_core_function(program, name)
+    if index < 0 {
+        return true
+    }
+    if program.functions[index].external {
+        return true
+    }
+    return push_flags[index] != 0
+}
+
+fn compute_array_push_flags(program: CoreProgram) [i64] {
+    let flags = stack_zero_flags(len(program.functions))
+    var i = 0
+    while i < len(program.functions) {
+        if program.functions[i].external {
+            flags[i] = 1
+        }
+        i = i + 1
+    }
+    var changed = true
+    var rounds = 0
+    let limit = len(program.functions) + 1
+    while changed and rounds < limit {
+        changed = false
+        rounds = rounds + 1
+        var fi = 0
+        while fi < len(program.functions) {
+            if flags[fi] == 0 {
+                let func = program.functions[fi]
+                var bi = 0
+                while bi < len(func.blocks) {
+                    let block = func.blocks[bi]
+                    var ii = 0
+                    while ii < len(block.instructions) {
+                        if op_may_push_array(program, block.instructions[ii].op, flags) {
+                            flags[fi] = 1
+                            changed = true
+                        }
+                        ii = ii + 1
+                    }
+                    bi = bi + 1
+                }
+            }
+            fi = fi + 1
+        }
+    }
+    return flags
+}
+
+fn stack_dest_count(func: CoreFunction, dest: i64) i64 {
+    var bi = 0
+    while bi < len(func.blocks) {
+        let block = func.blocks[bi]
+        var ii = 0
+        while ii < len(block.instructions) {
+            let instr = block.instructions[ii]
+            if instr.dest == dest {
+                return match instr.op {
+                    CoreOp.ArrayNew(element, items) => len(items),
+                    _ => -1
+                }
+            }
+            ii = ii + 1
+        }
+        bi = bi + 1
+    }
+    return -1
+}
+
+fn stack_dest_binding(func: CoreFunction, dest: i64) i64 {
+    var bi = 0
+    while bi < len(func.blocks) {
+        let block = func.blocks[bi]
+        var ii = 0
+        while ii < len(block.instructions) {
+            let instr = block.instructions[ii]
+            if stack_copy_source(instr.op) == dest and instr.dest != dest {
+                return instr.dest
+            }
+            ii = ii + 1
+        }
+        bi = bi + 1
+    }
+    return -1
+}
+
+fn param_slot_written(func: CoreFunction, slot: i64) bool {
+    var bi = 0
+    while bi < len(func.blocks) {
+        let block = func.blocks[bi]
+        var ii = 0
+        while ii < len(block.instructions) {
+            if block.instructions[ii].dest == slot {
+                return true
+            }
+            ii = ii + 1
+        }
+        bi = bi + 1
+    }
+    return false
+}
+
+fn call_arg_length(caller: CoreFunction, caller_index: i64, slot: i64,
+                   slot_lengths: [i64], slot_base: [i64],
+                   param_lengths: [i64], param_base: [i64]) i64 {
+    if slot < 0 or slot >= len(caller.slots) {
+        return -1
+    }
+    if slot < len(caller.params) {
+        return param_lengths[param_base[caller_index] + slot]
+    }
+    return slot_lengths[slot_base[caller_index] + slot]
+}
+
+fn compute_constant_lengths(program: CoreProgram, summary: StackSummary) LengthSummary {
+    let push_flags = compute_array_push_flags(program)
+    let slot_base = slot_base_for(program)
+    let lengths = negative_values(slot_base[len(slot_base) - 1])
+    let param_lengths = negative_values(summary.base[len(summary.base) - 1])
+    let param_base = summary.base
+
+    // -2 means no call site has fixed this parameter yet; -1 means unknown
+    // or conflicting lengths; non-negative values are proved constants.
+    var fi = 0
+    while fi < len(program.functions) {
+        let func = program.functions[fi]
+        if not func.external and not func.exported {
+            var p = 0
+            while p < len(func.params) {
+                if param_slot_written(func, p) {
+                    param_lengths[param_base[fi] + p] = -1
+                } else {
+                    param_lengths[param_base[fi] + p] = -2
+                }
+                p = p + 1
+            }
+        }
+        fi = fi + 1
+    }
+
+    // A function that may push anywhere in its call graph keeps dynamic
+    // lengths; only stable functions can use the literal counts below.
+    fi = 0
+    while fi < len(program.functions) {
+        let func = program.functions[fi]
+        if not func.external and push_flags[fi] == 0 {
+            let dests = compute_stack_dests(program, func, summary.flags, param_base)
+            var di = 0
+            while di < len(dests) {
+                let dest = dests[di]
+                let count = stack_dest_count(func, dest)
+                let binding = stack_dest_binding(func, dest)
+                if count >= 0 and binding >= 0 and binding < len(func.slots) {
+                    lengths[slot_base[fi] + binding] = count
+                    lengths[slot_base[fi] + dest] = count
+                }
+                di = di + 1
+            }
+        }
+        fi = fi + 1
+    }
+
+    var changed = true
+    var rounds = 0
+    let limit = 4 * len(param_lengths) + 8
+    while changed and rounds < limit {
+        changed = false
+        rounds = rounds + 1
+        var unresolved_arg = false
+        fi = 0
+        while fi < len(program.functions) {
+            let caller = program.functions[fi]
+            if not caller.external {
+                var bi = 0
+                while bi < len(caller.blocks) {
+                    let block = caller.blocks[bi]
+                    var ii = 0
+                    while ii < len(block.instructions) {
+                        let op = block.instructions[ii].op
+                        let callee_name = call_user_name(op)
+                        if callee_name != "" {
+                            let ci = find_core_function(program, callee_name)
+                            if ci >= 0 and not program.functions[ci].external
+                                and push_flags[ci] == 0 {
+                                let callee = program.functions[ci]
+                                let arguments = call_user_arguments(op)
+                                var arg_i = 0
+                                while arg_i < len(arguments) and arg_i < len(callee.params) {
+                                    if is_i64_array(callee.params[arg_i].ty) {
+                                        var known = -1
+                                        if push_flags[fi] == 0 {
+                                            known = call_arg_length(caller, fi, arguments[arg_i],
+                                                lengths, slot_base, param_lengths, param_base)
+                                        }
+                                        let pindex = param_base[ci] + arg_i
+                                        if known == -2 {
+                                            unresolved_arg = true
+                                        } else if known < 0 {
+                                            if param_lengths[pindex] != -1 {
+                                                param_lengths[pindex] = -1
+                                                changed = true
+                                            }
+                                        } else {
+                                            let old = param_lengths[pindex]
+                                            if old == -2 {
+                                                param_lengths[pindex] = known
+                                                changed = true
+                                            } else if old >= 0 and old != known {
+                                                param_lengths[pindex] = -1
+                                                changed = true
+                                            }
+                                        }
+                                    }
+                                    arg_i = arg_i + 1
+                                }
+                            }
+                        }
+                        ii = ii + 1
+                    }
+                    bi = bi + 1
+                }
+            }
+            fi = fi + 1
+        }
+        if not changed and unresolved_arg {
+            var converted = false
+            var qi = 0
+            while qi < len(param_lengths) {
+                if param_lengths[qi] == -2 {
+                    param_lengths[qi] = -1
+                    converted = true
+                }
+                qi = qi + 1
+            }
+            changed = converted
+        }
+    }
+    var qi = 0
+    while qi < len(param_lengths) {
+        if param_lengths[qi] == -2 {
+            param_lengths[qi] = -1
+        }
+        qi = qi + 1
+    }
+    fi = 0
+    while fi < len(program.functions) {
+        let func = program.functions[fi]
+        if not func.external and push_flags[fi] == 0 {
+            var p = 0
+            while p < len(func.params) {
+                if is_i64_array(func.params[p].ty) {
+                    let known = param_lengths[param_base[fi] + p]
+                    if known >= 0 {
+                        lengths[slot_base[fi] + p] = known
+                    }
+                }
+                p = p + 1
+            }
+        }
+        fi = fi + 1
+    }
+    return LengthSummary(lengths: lengths, base: slot_base)
+}
+
 fn c_layout_record(decl: CoreRecordDecl) bool {
     if len(decl.fields) == 0 {
         return false
@@ -1192,7 +1513,10 @@ fn emit_array_new(state: EmitState, func: CoreFunction, instr: CoreInstr,
 }
 
 // These offsets match XValue/XIntArray in runtime/xrt.c, which asserts them.
-fn emit_i64_array_length(state: EmitState, array: str) str {
+fn emit_i64_array_length(state: EmitState, slot: i64, array: str) str {
+    if slot >= 0 and slot < len(state.slot_lengths) and state.slot_lengths[slot] >= 0 {
+        return int_to_str(state.slot_lengths[slot])
+    }
     let length_ptr = next_temp(state)
     emit_line(state, "  " + length_ptr + " = getelementptr i8, ptr " + array + ", i64 16")
     let length = next_temp(state)
@@ -1208,8 +1532,8 @@ fn emit_i64_array_items(state: EmitState, array: str) str {
     return items
 }
 
-fn emit_i64_array_bounds(state: EmitState, array: str, offset: str, origin: CoreOrigin) void {
-    let length = emit_i64_array_length(state, array)
+fn emit_i64_array_bounds(state: EmitState, slot: i64, array: str, offset: str, origin: CoreOrigin) void {
+    let length = emit_i64_array_length(state, slot, array)
     let bad = next_temp(state)
     // The length load carries !range !0 (non-negative), so one unsigned
     // compare rejects both negative indices and indices at or past the end.
@@ -1222,7 +1546,7 @@ fn emit_array_index(state: EmitState, func: CoreFunction, instr: CoreInstr, base
     let array = emit_load(state, base_type, base)
     let offset = emit_load(state, CoreType.IntType, index)
     if is_i64_array(base_type) {
-        emit_i64_array_bounds(state, array, offset, instr.origin)
+        emit_i64_array_bounds(state, base, array, offset, instr.origin)
         let items = emit_i64_array_items(state, array)
         let cell = next_temp(state)
         emit_line(state, "  " + cell + " = getelementptr i64, ptr " + items + ", i64 " + offset)
@@ -1245,7 +1569,7 @@ fn emit_check_index(state: EmitState, func: CoreFunction, instr: CoreInstr, base
     let array = emit_load(state, base_type, base)
     let offset = emit_load(state, CoreType.IntType, index)
     if is_i64_array(base_type) {
-        emit_i64_array_bounds(state, array, offset, instr.origin)
+        emit_i64_array_bounds(state, base, array, offset, instr.origin)
     } else {
         let args: [str] = []
         push(args, "ptr " + array)
@@ -1261,7 +1585,7 @@ fn emit_array_set(state: EmitState, func: CoreFunction, instr: CoreInstr, base: 
     let array = emit_load(state, base_type, base)
     let offset = emit_load(state, CoreType.IntType, index)
     if is_i64_array(base_type) {
-        emit_i64_array_bounds(state, array, offset, instr.origin)
+        emit_i64_array_bounds(state, base, array, offset, instr.origin)
         let raw = emit_load(state, CoreType.IntType, value)
         let items = emit_i64_array_items(state, array)
         let cell = next_temp(state)
@@ -1307,7 +1631,7 @@ fn emit_len(state: EmitState, func: CoreFunction, instr: CoreInstr, source: i64)
     let ty = slot_type(func, source)
     let value = emit_load(state, ty, source)
     if is_i64_array(ty) {
-        let length = emit_i64_array_length(state, value)
+        let length = emit_i64_array_length(state, source, value)
         emit_store_raw(state, CoreType.IntType, instr.dest, length)
     } else {
         let args: [str] = []
@@ -1696,7 +2020,7 @@ fn emit_block(state: EmitState, func: CoreFunction, block: CoreBlock) void {
     emit_terminator(state, func, block)
 }
 
-fn emit_function(state: EmitState, func: CoreFunction) void {
+fn emit_function(state: EmitState, func: CoreFunction, func_index: i64) void {
     var instruction_count = 0
     var count_index = 0
     while count_index < len(func.blocks) {
@@ -1704,7 +2028,14 @@ fn emit_function(state: EmitState, func: CoreFunction) void {
         count_index = count_index + 1
     }
     let stack_dests = compute_stack_dests(state.program, func, state.param_flags, state.param_base)
-    let body = child_emit_state(state, stack_dests)
+    let local_lengths: [i64] = []
+    let length_base = state.length_bases[func_index]
+    var length_index = 0
+    while length_index < len(func.slots) {
+        push(local_lengths, state.lengths[length_base + length_index])
+        length_index = length_index + 1
+    }
+    let body = child_emit_state(state, stack_dests, local_lengths)
     var block_index = 0
     while block_index < len(func.blocks) {
         emit_block(body, func, func.blocks[block_index])
@@ -2056,7 +2387,8 @@ fn emit_declarations(state: EmitState) void {
 
 pub fn emit_llvm(program: CoreProgram) str {
     let summary = compute_stack_summary(program)
-    let state = new_state(program, summary.flags, summary.base)
+    let lengths = compute_constant_lengths(program, summary)
+    let state = new_state(program, summary.flags, summary.base, lengths.lengths, lengths.base)
     emit_declarations(state)
     emit_c_struct_types(state)
     var i = 0
@@ -2064,7 +2396,7 @@ pub fn emit_llvm(program: CoreProgram) str {
         if program.functions[i].external {
             emit_external_function(state, program.functions[i])
         } else {
-            emit_function(state, program.functions[i])
+            emit_function(state, program.functions[i], i)
         }
         i = i + 1
     }
