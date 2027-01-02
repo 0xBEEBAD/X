@@ -1,13 +1,16 @@
 import bigint
 
 // Python profile runtime: source -> lines -> AST -> evaluation.
-// Supported: ints (arbitrary precision), bool, str, None, lists and tuples;
-// print/len/str calls, indexing, list append; assignment, if/elif/else, while,
-// for over range/list/tuple/string, break/continue, pass, top-level def/return;
-// + - * // % **, unary + - not, comparisons (including chains), and/or with
-// short-circuit operand return.
+// Supported: ints (arbitrary precision), bool, str, None, lists, tuples and
+// dicts; print/len/str/bool calls, indexing, list append, dict get/keys/values/
+// items; assignment, if/elif/else, while, for over range/list/tuple/string/dict,
+// break/continue, pass, top-level def/return; + - * // % **, unary + - not,
+// comparisons (including chains and in/not in), and/or with short-circuit
+// operand return.
 
 record Line(indent: i64, code: str)
+
+record DictItems(keys: [Expr], vals: [Expr])
 
 enum Expr {
     IntLit(str),
@@ -25,6 +28,7 @@ enum Expr {
     Call(str, [Expr]),
     ListLit([Expr]),
     TupleLit([Expr]),
+    DictLit([Expr], [Expr]),
     Index(Expr, Expr),
     MethodCall(Expr, str, [Expr])
 }
@@ -49,7 +53,8 @@ enum PyVal {
     PyStr(str),
     PyNone,
     PyList([PyVal]),
-    PyTuple([PyVal])
+    PyTuple([PyVal]),
+    PyDict([PyVal], [PyVal])
 }
 
 record PyEnv(names: [str], vals: [PyVal])
@@ -403,6 +408,17 @@ fn match_cmp_op(scan: Scan) str {
         scan.pos[0] = p + 2
         return "!="
     }
+    if accept_keyword(scan, "in") {
+        return "in"
+    }
+    let saved = scan.pos[0]
+    if accept_keyword(scan, "not") {
+        scan_skip(scan)
+        if accept_keyword(scan, "in") {
+            return "not in"
+        }
+        scan.pos[0] = saved
+    }
     return ""
 }
 
@@ -557,6 +573,63 @@ fn parse_list_items(scan: Scan) [Expr] {
     return items
 }
 
+fn parse_dict_items(scan: Scan) DictItems {
+    let keys: [Expr] = []
+    let vals: [Expr] = []
+    let text = scan.text
+    let n = len(text)
+    scan_skip(scan)
+    if scan.bad[0] != 0 {
+        return DictItems(keys: keys, vals: vals)
+    }
+    if scan.pos[0] < n {
+        if char_at(text, scan.pos[0]) == "}" {
+            scan.pos[0] = scan.pos[0] + 1
+            return DictItems(keys: keys, vals: vals)
+        }
+    }
+    var more = true
+    while more and scan.bad[0] == 0 {
+        let key = parse_bool(scan, 0)
+        push(keys, key)
+        scan_skip(scan)
+        if scan.bad[0] != 0 {
+            more = false
+        } else if scan.pos[0] >= n or char_at(text, scan.pos[0]) != ":" {
+            scan_fail(scan, "expected ':' after dictionary key")
+            more = false
+        } else {
+            scan.pos[0] = scan.pos[0] + 1
+            scan_skip(scan)
+            let value = parse_bool(scan, 0)
+            push(vals, value)
+            scan_skip(scan)
+            if scan.bad[0] != 0 {
+                more = false
+            } else if scan.pos[0] >= n {
+                scan_fail(scan, "expected ',' or '}'")
+                more = false
+            } else if char_at(text, scan.pos[0]) == "," {
+                scan.pos[0] = scan.pos[0] + 1
+                scan_skip(scan)
+                if scan.pos[0] < n {
+                    if char_at(text, scan.pos[0]) == "}" {
+                        scan.pos[0] = scan.pos[0] + 1
+                        more = false
+                    }
+                }
+            } else if char_at(text, scan.pos[0]) == "}" {
+                scan.pos[0] = scan.pos[0] + 1
+                more = false
+            } else {
+                scan_fail(scan, "expected ',' or '}'")
+                more = false
+            }
+        }
+    }
+    return DictItems(keys: keys, vals: vals)
+}
+
 fn parse_tuple_after_first(scan: Scan, first: Expr) [Expr] {
     let items: [Expr] = []
     push(items, first)
@@ -655,6 +728,10 @@ fn parse_unary(scan: Scan) Expr {
     } else if ch == "[" {
         scan.pos[0] = p + 1
         base = Expr.ListLit(parse_list_items(scan))
+    } else if ch == "{" {
+        scan.pos[0] = p + 1
+        let items = parse_dict_items(scan)
+        base = Expr.DictLit(items.keys, items.vals)
     } else if ch == "'" or ch == "\"" {
         base = parse_string(scan)
     } else if is_digit(ch) {
@@ -1495,7 +1572,8 @@ fn is_truthy(v: PyVal) bool {
         PyVal.PyStr(s) => len(s) > 0,
         PyVal.PyInt(n) => not big_is_zero(n),
         PyVal.PyList(items) => len(items) > 0,
-        PyVal.PyTuple(items) => len(items) > 0
+        PyVal.PyTuple(items) => len(items) > 0,
+        PyVal.PyDict(keys, vals) => len(keys) > 0
     }
 }
 
@@ -1510,6 +1588,22 @@ fn contains_char(text: str, needle: str) bool {
     var i = 0
     while i < len(text) {
         if char_at(text, i) == needle {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+fn string_contains(text: str, needle: str) bool {
+    let n = len(needle)
+    if n == 0 {
+        return true
+    }
+    let limit = len(text) - n
+    var i = 0
+    while i <= limit {
+        if substring(text, i, i + n) == needle {
             return true
         }
         i = i + 1
@@ -1583,6 +1677,19 @@ fn tuple_repr(items: [PyVal]) str {
     return out + ")"
 }
 
+fn dict_repr(keys: [PyVal], vals: [PyVal]) str {
+    var out = "{"
+    var i = 0
+    while i < len(keys) {
+        if i > 0 {
+            out = out + ", "
+        }
+        out = out + value_repr(keys[i]) + ": " + value_repr(vals[i])
+        i = i + 1
+    }
+    return out + "}"
+}
+
 fn value_repr(v: PyVal) str {
     return match v {
         PyVal.PyNone => "None",
@@ -1590,7 +1697,8 @@ fn value_repr(v: PyVal) str {
         PyVal.PyStr(s) => repr_string(s),
         PyVal.PyInt(n) => big_to_text(n),
         PyVal.PyList(items) => list_repr(items),
-        PyVal.PyTuple(items) => tuple_repr(items)
+        PyVal.PyTuple(items) => tuple_repr(items),
+        PyVal.PyDict(keys, vals) => dict_repr(keys, vals)
     }
 }
 
@@ -1608,6 +1716,18 @@ fn bool_big(b: bool) Big {
     return big_zero()
 }
 
+fn type_name(v: PyVal) str {
+    return match v {
+        PyVal.PyInt(n) => "int",
+        PyVal.PyBool(b) => "bool",
+        PyVal.PyStr(s) => "str",
+        PyVal.PyNone => "NoneType",
+        PyVal.PyList(items) => "list",
+        PyVal.PyTuple(items) => "tuple",
+        PyVal.PyDict(keys, vals) => "dict"
+    }
+}
+
 fn is_numeric(v: PyVal) bool {
     return match v {
         PyVal.PyInt(n) => true,
@@ -1615,7 +1735,8 @@ fn is_numeric(v: PyVal) bool {
         PyVal.PyStr(s) => false,
         PyVal.PyNone => false,
         PyVal.PyList(items) => false,
-        PyVal.PyTuple(items) => false
+        PyVal.PyTuple(items) => false,
+        PyVal.PyDict(keys, vals) => false
     }
 }
 
@@ -1647,6 +1768,13 @@ fn is_tuple(v: PyVal) bool {
     }
 }
 
+fn is_dict(v: PyVal) bool {
+    return match v {
+        PyVal.PyDict(keys, vals) => true,
+        _ => false
+    }
+}
+
 fn list_items(v: PyVal) [PyVal] {
     let empty: [PyVal] = []
     return match v {
@@ -1661,6 +1789,47 @@ fn tuple_items(v: PyVal) [PyVal] {
         PyVal.PyTuple(items) => items,
         _ => empty
     }
+}
+
+fn dict_keys(v: PyVal) [PyVal] {
+    let empty: [PyVal] = []
+    return match v {
+        PyVal.PyDict(keys, vals) => keys,
+        _ => empty
+    }
+}
+
+fn dict_vals(v: PyVal) [PyVal] {
+    let empty: [PyVal] = []
+    return match v {
+        PyVal.PyDict(keys, vals) => vals,
+        _ => empty
+    }
+}
+
+fn unhashable_type(v: PyVal) str {
+    return match v {
+        PyVal.PyList(items) => "list",
+        PyVal.PyDict(keys, vals) => "dict",
+        PyVal.PyTuple(items) => sequence_unhashable(items),
+        _ => ""
+    }
+}
+
+fn sequence_unhashable(items: [PyVal]) str {
+    var i = 0
+    while i < len(items) {
+        let name = unhashable_type(items[i])
+        if name != "" {
+            return name
+        }
+        i = i + 1
+    }
+    return ""
+}
+
+fn is_hashable(v: PyVal) bool {
+    return unhashable_type(v) == ""
 }
 
 fn value_string(v: PyVal) str {
@@ -1706,6 +1875,35 @@ fn str_cmp(a: str, b: str) i64 {
     return 0
 }
 
+fn dict_find_key(keys: [PyVal], key: PyVal) i64 {
+    var i = 0
+    while i < len(keys) {
+        if value_equal(keys[i], key) {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+fn dict_equal(ak: [PyVal], av: [PyVal], bk: [PyVal], bv: [PyVal]) bool {
+    if len(ak) != len(bk) {
+        return false
+    }
+    var i = 0
+    while i < len(ak) {
+        let j = dict_find_key(bk, ak[i])
+        if j < 0 {
+            return false
+        }
+        if not value_equal(av[i], bv[j]) {
+            return false
+        }
+        i = i + 1
+    }
+    return true
+}
+
 fn seq_equal(a: [PyVal], b: [PyVal]) bool {
     if len(a) != len(b) {
         return false
@@ -1744,8 +1942,65 @@ fn value_equal(a: PyVal, b: PyVal) bool {
         PyVal.PyTuple(x) => match b {
             PyVal.PyTuple(y) => seq_equal(x, y),
             _ => false
+        },
+        PyVal.PyDict(xk, xv) => match b {
+            PyVal.PyDict(yk, yv) => dict_equal(xk, xv, yk, yv),
+            _ => false
         }
     }
+}
+
+fn value_contains(state: State, needle: PyVal, haystack: PyVal) bool {
+    if is_list(haystack) {
+        let items = list_items(haystack)
+        var i = 0
+        while i < len(items) {
+            if value_equal(needle, items[i]) {
+                return true
+            }
+            i = i + 1
+        }
+        return false
+    }
+    if is_tuple(haystack) {
+        let items = tuple_items(haystack)
+        var i = 0
+        while i < len(items) {
+            if value_equal(needle, items[i]) {
+                return true
+            }
+            i = i + 1
+        }
+        return false
+    }
+    if is_dict(haystack) {
+        let uname = unhashable_type(needle)
+        if uname != "" {
+            state.bad[0] = 1
+            state.msg[0] = "unhashable type: '" + uname + "'"
+            return false
+        }
+        let keys = dict_keys(haystack)
+        var i = 0
+        while i < len(keys) {
+            if value_equal(needle, keys[i]) {
+                return true
+            }
+            i = i + 1
+        }
+        return false
+    }
+    if is_string(haystack) {
+        if not is_string(needle) {
+            state.bad[0] = 1
+            state.msg[0] = "'in <string>' requires string as left operand, not " + type_name(needle)
+            return false
+        }
+        return string_contains(value_string(haystack), value_string(needle))
+    }
+    state.bad[0] = 1
+    state.msg[0] = "argument of type '" + type_name(haystack) + "' is not iterable"
+    return false
 }
 
 fn order_int(cmp: i64, op: str) bool {
@@ -1813,6 +2068,16 @@ fn seq_order(state: State, a: [PyVal], b: [PyVal]) i64 {
 }
 
 fn compare_values(state: State, a: PyVal, b: PyVal, op: str) bool {
+    if op == "in" {
+        return value_contains(state, a, b)
+    }
+    if op == "not in" {
+        let found = value_contains(state, a, b)
+        if state.bad[0] != 0 {
+            return false
+        }
+        return not found
+    }
     if is_numeric(a) and is_numeric(b) {
         return order_int(big_cmp(value_big(a), value_big(b)), op)
     }
@@ -2153,8 +2418,11 @@ fn eval_call(state: State, name: str, args: [Expr]) PyVal {
         if is_tuple(v) {
             return PyVal.PyInt(big_from_i64(len(tuple_items(v))))
         }
+        if is_dict(v) {
+            return PyVal.PyInt(big_from_i64(len(dict_keys(v))))
+        }
         state.bad[0] = 1
-        state.msg[0] = "len() expects a string, list or tuple"
+        state.msg[0] = "len() expects a string, list, tuple or dict"
         return PyVal.PyNone
     }
     if name == "str" {
@@ -2183,6 +2451,16 @@ fn eval_call(state: State, name: str, args: [Expr]) PyVal {
             return PyVal.PyNone
         }
         return PyVal.PyBool(is_truthy(v))
+    }
+    if name == "dict" {
+        if len(args) != 0 {
+            state.bad[0] = 1
+            state.msg[0] = "dict() takes no arguments in this profile"
+            return PyVal.PyNone
+        }
+        let empty_keys: [PyVal] = []
+        let empty_vals: [PyVal] = []
+        return PyVal.PyDict(empty_keys, empty_vals)
     }
     let values: [PyVal] = []
     var i = 0
@@ -2296,6 +2574,22 @@ fn eval_index(state: State, base_expr: Expr, index_expr: Expr) PyVal {
     if state.bad[0] != 0 {
         return PyVal.PyNone
     }
+    if is_dict(base) {
+        let uname = unhashable_type(index_val)
+        if uname != "" {
+            state.bad[0] = 1
+            state.msg[0] = "unhashable type: '" + uname + "'"
+            return PyVal.PyNone
+        }
+        let keys = dict_keys(base)
+        let at = dict_find_key(keys, index_val)
+        if at < 0 {
+            state.bad[0] = 1
+            state.msg[0] = "key not found"
+            return PyVal.PyNone
+        }
+        return dict_vals(base)[at]
+    }
     let index = index_to_i64(state, index_val)
     if state.bad[0] != 0 {
         return PyVal.PyNone
@@ -2342,6 +2636,37 @@ fn eval_elements(state: State, elems: [Expr]) [PyVal] {
     return values
 }
 
+fn eval_dict_items(state: State, keys: [Expr], vals: [Expr]) PyVal {
+    let out_keys: [PyVal] = []
+    let out_vals: [PyVal] = []
+    var i = 0
+    while i < len(keys) and state.bad[0] == 0 {
+        let key = eval_expr(state, keys[i])
+        if state.bad[0] != 0 {
+            return PyVal.PyNone
+        }
+        let value = eval_expr(state, vals[i])
+        if state.bad[0] != 0 {
+            return PyVal.PyNone
+        }
+        let uname = unhashable_type(key)
+        if uname != "" {
+            state.bad[0] = 1
+            state.msg[0] = "unhashable type: '" + uname + "'"
+            return PyVal.PyNone
+        }
+        let at = dict_find_key(out_keys, key)
+        if at >= 0 {
+            out_vals[at] = value
+        } else {
+            push(out_keys, key)
+            push(out_vals, value)
+        }
+        i = i + 1
+    }
+    return PyVal.PyDict(out_keys, out_vals)
+}
+
 fn eval_method(state: State, base_expr: Expr, method: str, args: [Expr]) PyVal {
     let base = eval_expr(state, base_expr)
     if state.bad[0] != 0 {
@@ -2373,6 +2698,63 @@ fn eval_method(state: State, base_expr: Expr, method: str, args: [Expr]) PyVal {
         push(list_items(base), values[0])
         return PyVal.PyNone
     }
+    if method == "get" {
+        if not is_dict(base) {
+            state.bad[0] = 1
+            state.msg[0] = "get() is only supported on dicts"
+            return PyVal.PyNone
+        }
+        if len(values) < 1 or len(values) > 2 {
+            state.bad[0] = 1
+            state.msg[0] = "get() takes one or two arguments"
+            return PyVal.PyNone
+        }
+        let key = values[0]
+        let uname = unhashable_type(key)
+        if uname != "" {
+            state.bad[0] = 1
+            state.msg[0] = "unhashable type: '" + uname + "'"
+            return PyVal.PyNone
+        }
+        let at = dict_find_key(dict_keys(base), key)
+        if at >= 0 {
+            return dict_vals(base)[at]
+        }
+        if len(values) == 2 {
+            return values[1]
+        }
+        return PyVal.PyNone
+    }
+    if method == "keys" or method == "values" or method == "items" {
+        if not is_dict(base) {
+            state.bad[0] = 1
+            state.msg[0] = method + "() is only supported on dicts"
+            return PyVal.PyNone
+        }
+        if len(values) != 0 {
+            state.bad[0] = 1
+            state.msg[0] = method + "() takes no arguments"
+            return PyVal.PyNone
+        }
+        let keys = dict_keys(base)
+        let vals = dict_vals(base)
+        let out: [PyVal] = []
+        var i = 0
+        while i < len(keys) {
+            if method == "keys" {
+                push(out, keys[i])
+            } else if method == "values" {
+                push(out, vals[i])
+            } else {
+                let pair: [PyVal] = []
+                push(pair, keys[i])
+                push(pair, vals[i])
+                push(out, PyVal.PyTuple(pair))
+            }
+            i = i + 1
+        }
+        return PyVal.PyList(out)
+    }
     state.bad[0] = 1
     state.msg[0] = "unsupported method '" + method + "'"
     return PyVal.PyNone
@@ -2398,6 +2780,7 @@ fn eval_expr(state: State, e: Expr) PyVal {
         Expr.Call(name, args) => eval_call(state, name, args),
         Expr.ListLit(elems) => PyVal.PyList(eval_elements(state, elems)),
         Expr.TupleLit(elems) => PyVal.PyTuple(eval_elements(state, elems)),
+        Expr.DictLit(keys, vals) => eval_dict_items(state, keys, vals),
         Expr.Index(base, index) => eval_index(state, base, index),
         Expr.MethodCall(base, method, args) => eval_method(state, base, method, args)
     }
@@ -2447,25 +2830,43 @@ fn finish_index_assign(state: State, base_expr: Expr, index_expr: Expr, value: P
     if state.bad[0] != 0 {
         return PyVal.PyNone
     }
-    if not is_list(target) {
-        state.bad[0] = 1
-        state.msg[0] = "object does not support item assignment"
-        return PyVal.PyNone
-    }
     let index_val = eval_expr(state, index_expr)
     if state.bad[0] != 0 {
         return PyVal.PyNone
     }
-    let items = list_items(target)
-    let index = index_to_i64(state, index_val)
-    if state.bad[0] != 0 {
+    if is_list(target) {
+        let items = list_items(target)
+        let index = index_to_i64(state, index_val)
+        if state.bad[0] != 0 {
+            return PyVal.PyNone
+        }
+        let i = normalize_index(state, index, len(items))
+        if state.bad[0] != 0 {
+            return PyVal.PyNone
+        }
+        items[i] = value
         return PyVal.PyNone
     }
-    let i = normalize_index(state, index, len(items))
-    if state.bad[0] != 0 {
+    if is_dict(target) {
+        let uname = unhashable_type(index_val)
+        if uname != "" {
+            state.bad[0] = 1
+            state.msg[0] = "unhashable type: '" + uname + "'"
+            return PyVal.PyNone
+        }
+        let keys = dict_keys(target)
+        let vals = dict_vals(target)
+        let at = dict_find_key(keys, index_val)
+        if at >= 0 {
+            vals[at] = value
+        } else {
+            push(keys, index_val)
+            push(vals, value)
+        }
         return PyVal.PyNone
     }
-    items[i] = value
+    state.bad[0] = 1
+    state.msg[0] = "object does not support item assignment"
     return PyVal.PyNone
 }
 
@@ -2635,6 +3036,7 @@ fn exec_for(state: State, name: str, header: Expr, body: [Stmt]) PyVal {
     var kind = 0
     var items: [PyVal] = []
     var text = ""
+    var expected_size = -1
     if is_list(iter) {
         kind = 1
         items = list_items(iter)
@@ -2644,6 +3046,10 @@ fn exec_for(state: State, name: str, header: Expr, body: [Stmt]) PyVal {
     } else if is_string(iter) {
         kind = 3
         text = value_string(iter)
+    } else if is_dict(iter) {
+        kind = 4
+        items = dict_keys(iter)
+        expected_size = len(items)
     } else {
         state.bad[0] = 1
         state.msg[0] = "object is not iterable"
@@ -2653,6 +3059,11 @@ fn exec_for(state: State, name: str, header: Expr, body: [Stmt]) PyVal {
     var index = 0
     var looping = true
     while looping and state.bad[0] == 0 and state.ret_flag[0] == 0 {
+        if kind == 4 and len(items) != expected_size {
+            state.bad[0] = 1
+            state.msg[0] = "dictionary changed size during iteration"
+            looping = false
+        }
         var next_value = PyVal.PyNone
         if kind == 3 {
             if index < len(text) {

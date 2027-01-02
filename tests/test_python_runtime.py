@@ -540,6 +540,270 @@ for pair in [[1, 2], [3, 4]]:
         '3\n'
         '7\n'
     ),
+    'dicts.py': (
+        r'''# dictionaries: literals, indexing, mutation, methods and iteration
+print({})
+print({}, len({}), bool({}), str({}))
+print({"a": 1, "b": 2})
+d = {"a": 1, "b": 2}
+print(len(d), bool(d), d["a"], d["b"], str(d))
+d["c"] = 3
+d["a"] = 10
+print(d, d["a"], d["c"])
+print(d.get("a"), d.get("b"), d.get("missing"), d.get("missing", 99))
+print(d.get("a", 99), d.get("missing", [1, 2]))
+print({}.get("x"), {}.get("x", 5), {"x": 0}.get("x"))
+d["a"] = d["b"] + d["c"]
+print(d)
+lit = {"x": 1, "y": 2, "x": 3,}
+print(lit, len(lit))
+weird = {1: "int", True: "bool", "1": "str", None: "none", ("t", 1): "tuple", 123456789012345678901234567890: "big"}
+print(len(weird), weird[1], weird[True], weird["1"], weird[None], weird[("t", 1)], weird[123456789012345678901234567890])
+print({("t", True): "pair"}[("t", 1)])
+print({True: "t", 1: "one"}, {0: "zero", False: "false"})
+print({"a": {"b": [1, 2]}, "c": (3, 4)})
+print({1: [True, None], "k": "v'q"})
+print({"q": "a'b", "d": 'c"d', "both": "a'b\"c", "n": "line\nbreak", "t": "tab\there", "s": "back\\slash"})
+empty = dict()
+empty["k"] = 1
+other = dict()
+print(empty, other, len(empty), len(other))
+alias = d
+alias["a"] = 77
+alias["new"] = 5
+print(d["a"], alias["a"], d["new"], alias["new"], len(d))
+nested = {"xs": [1, 2], "inner": {"n": 1}}
+ref = nested["xs"]
+ref.append(3)
+nested["inner"]["n"] = 2
+nested["inner"]["m"] = 3
+print(nested, ref, len(nested["inner"]))
+nested["xs"][0] = 9
+nested["xs"].append(4)
+print(nested["xs"], ref)
+fallback = [1, 2]
+got = {"a": 2}.get("missing", fallback)
+got.append(3)
+print(fallback, got)
+left = {"a": 1, "b": 2}
+right = {"b": 2, "a": 1}
+print(left == right, left == {"a": 1, "b": 3}, left != {"a": 1, "b": 3}, left == ["a", 1])
+print({"n": {"x": 1, "y": 2}} == {"n": {"y": 2, "x": 1}})
+print({"k": [1, {"z": 2}]} == {"k": [1, {"z": 2}]})
+print([{"a": 1}] == [{"a": 1}], ({"a": 1},) == ({"a": 1},))
+print({1: "x"} == {True: "x"}, {1: "x"} == {True: "y"})
+print(bool({}), bool({"a": 0}), {} or "fallback", {"a": 0} and "nonempty")
+if {}:
+    print("bad")
+else:
+    print("empty-false")
+if {"a": 0}:
+    print("nonempty-true")
+state = {"n": 0}
+while state["n"] < 3:
+    state["n"] = state["n"] + 1
+print(state, state["n"])
+table = {"a": 10, "b": 20, "c": 30}
+print(len(table.keys()), len(table.values()), len(table.items()))
+print("a" in table.keys(), "z" in table.keys(), 10 in table.values(), 99 in table.values())
+for k in table.keys():
+    print("key", k)
+for v in table.values():
+    print("value", v)
+for pair in table.items():
+    print("pair", pair[0], pair[1], len(pair))
+print(("a", 10) in table.items(), ("a", 99) in table.items(), ["a", 10] in table.items())
+for k in table:
+    print("iter", k, table[k])
+total = 0
+for k in table:
+    total = total + table[k]
+print("total", total)
+for k in table:
+    if k == "b":
+        continue
+    if k == "c":
+        break
+    print("control", k)
+for k in table:
+    table[k] = table[k] + 1
+print(table, total)
+for pair in table.items():
+    k = pair[0]
+    v = pair[1]
+    if k == "b":
+        continue
+    print("item", k, v)
+scoped = "outer"
+def change(table):
+    table["a"] = 100
+    table["d"] = 40
+    return len(table)
+print(change(table), table)
+print(scoped)
+def make():
+    out = {"x": 1}
+    out["y"] = 2
+    return out
+made = make()
+made["z"] = 3
+print(made)
+def value():
+    print("value")
+    return 7
+def key():
+    print("key")
+    return "k"
+order = {}
+order[key()] = value()
+print(order)
+print(order.get(key(), value()))
+print(order.get(key()))
+print({"a": [1, {"b": (2, 3)}]} == {"a": [1, {"b": (2, 3)}]})
+print({"a": [1, {"b": (2, 3)}]} == {"a": [1, {"b": (2, 4)}]})
+''',
+        '{}\n'
+        '{} 0 False {}\n'
+        "{'a': 1, 'b': 2}\n"
+        "2 True 1 2 {'a': 1, 'b': 2}\n"
+        "{'a': 10, 'b': 2, 'c': 3} 10 3\n"
+        '10 2 None 99\n'
+        '10 [1, 2]\n'
+        'None 5 0\n'
+        "{'a': 5, 'b': 2, 'c': 3}\n"
+        "{'x': 3, 'y': 2} 2\n"
+        '5 bool bool str none tuple big\n'
+        'pair\n'
+        "{True: 'one'} {0: 'false'}\n"
+        "{'a': {'b': [1, 2]}, 'c': (3, 4)}\n"
+        '{1: [True, None], \'k\': "v\'q"}\n'
+        '{\'q\': "a\'b", \'d\': \'c"d\', \'both\': \'a\\\'b"c\', \'n\': \'line\\nbreak\', \'t\': \'tab\\there\', \'s\': \'back\\\\slash\'}\n'
+        "{'k': 1} {} 1 0\n"
+        '77 77 5 5 4\n'
+        "{'xs': [1, 2, 3], 'inner': {'n': 2, 'm': 3}} [1, 2, 3] 2\n"
+        '[9, 2, 3, 4] [9, 2, 3, 4]\n'
+        '[1, 2, 3] [1, 2, 3]\n'
+        'True False True False\n'
+        'True\n'
+        'True\n'
+        'True True\n'
+        'True False\n'
+        'False True fallback nonempty\n'
+        'empty-false\n'
+        'nonempty-true\n'
+        "{'n': 3} 3\n"
+        '3 3 3\n'
+        'True False True False\n'
+        'key a\n'
+        'key b\n'
+        'key c\n'
+        'value 10\n'
+        'value 20\n'
+        'value 30\n'
+        'pair a 10 2\n'
+        'pair b 20 2\n'
+        'pair c 30 2\n'
+        'True False False\n'
+        'iter a 10\n'
+        'iter b 20\n'
+        'iter c 30\n'
+        'total 60\n'
+        'control a\n'
+        "{'a': 11, 'b': 21, 'c': 31} 60\n"
+        'item a 11\n'
+        'item c 31\n'
+        "4 {'a': 100, 'b': 21, 'c': 31, 'd': 40}\n"
+        'outer\n'
+        "{'x': 1, 'y': 2, 'z': 3}\n"
+        'value\n'
+        'key\n'
+        "{'k': 7}\n"
+        'key\n'
+        'value\n'
+        '7\n'
+        'key\n'
+        '7\n'
+        'True\n'
+        'False\n'
+    ),
+    'membership.py': (
+        r'''# membership operators in/not in across strings, lists, tuples and dicts
+print(1 in [1, 2], 3 in [1, 2], 1 not in [1, 2], 3 not in [1, 2])
+print(True in [1], 1 in [True], None in [None], "a" in ["a", "b"])
+print([1, 2] in [[1, 2], [3]], [1, 2] in [(1, 2)], (1, 2) in [(1, 2)], {"a": 1} in [{"a": 1}, {"a": 2}])
+print([] in [[], [1]], [None] in [[None]], {"a": 1} in [{"a": 2}])
+print(1 in (1, 2), 3 in (1, 2), 1 not in (1, 2), 3 not in (1, 2))
+print(True in (1,), [1] in ([1],), (1, 2) in ((1, 2),), None in (None,))
+print("ell" in "hello", "z" in "hello", "hello" in "hello", "hello!" in "hello")
+print("" in "hello", "" in "", "a" in "", "aa" in "aaa", "aba" in "ababa")
+print("é" in "héllo", "él" in "héllo", "z" in "héllo", "é" not in "hello")
+print("a" not in "abc", "z" not in "abc", "" not in "", "abc" not in "ab")
+print(1 in [], 1 in (), 1 in {}, "" in "", [] in [])
+keys = {"a": 10, "b": 20, 1: "one", ("t", 1): "tuple", None: "none"}
+print("a" in keys, "z" in keys, 10 in keys, 1 in keys, True in keys, None in keys, ("t", 1) in keys)
+print("a" not in keys, "z" not in keys, True not in keys, ("t", 1) not in keys)
+print("a" in keys.keys(), "z" in keys.keys(), 10 in keys.values(), 99 in keys.values())
+print(("a", 10) in keys.items(), ("a", 99) in keys.items(), ["a", 10] in keys.items())
+print(1 in [1] in [[1]], 1 in [2] in [[2]], 1 not in [2] in [[2]])
+print("a" in "abc" in "xabc", "a" in "abc" in "xyz", "a" not in "xyz" in "xyz")
+print(not 1 in [1], not 1 in [2], not "a" in "abc", not ("z" in "abc"))
+print(1 in [1] and "yes", 1 in [2] or "fallback", 0 in [1] and "bad", 0 in [1] or "fallback")
+print(1 in [1] and 2 in [2], 1 in [1] and 2 in [3], 1 in [] or 2 in [2], 1 in [] or 2 in [])
+def contains(xs, value):
+    return value in xs
+print(contains([1, 2, 3], 2), contains((1, 2), 3), contains("abc", "bc"), contains(keys, "a"))
+def loud(value):
+    print("eval", value)
+    return [value]
+print(0 in loud(1) == loud(2))
+print(1 in loud(1) == loud(2))
+count = 0
+for x in [1, 2, 3, 4]:
+    if x in [2, 4]:
+        count = count + x
+    if x not in [1, 3]:
+        count = count + 10
+print(count)
+found = []
+for k in keys:
+    if k in ["a", None]:
+        found.append(k)
+print(found)
+i = 0
+while i in [0, 1, 2, 3, 4]:
+    i = i + 1
+print(i)
+''',
+        'True False False True\n'
+        'True True True True\n'
+        'True False True True\n'
+        'True True False\n'
+        'True False False True\n'
+        'True True True True\n'
+        'True False True False\n'
+        'True True False True True\n'
+        'True True False True\n'
+        'False True False True\n'
+        'False False False True False\n'
+        'True False False True True True True\n'
+        'False True False False\n'
+        'True False True False\n'
+        'True False False\n'
+        'True False True\n'
+        'True False True\n'
+        'False True False True\n'
+        'yes fallback False fallback\n'
+        'True False True False\n'
+        'True False True True\n'
+        'eval 1\n'
+        'False\n'
+        'eval 1\n'
+        'eval 2\n'
+        'False\n'
+        '26\n'
+        "['a', None]\n"
+        '5\n'
+    ),
 }
 
 
@@ -579,6 +843,71 @@ break
 '''),
     "continue_outside_loop": ("", r'''print("before")
 continue
+'''),
+    'dict_missing_key': ('before\n', r'''d = {"a": 1}
+print("before")
+print(d["b"])
+'''),
+    'dict_missing_int_key': ('', r'''d = {1: 2}
+print(d[3])
+'''),
+    'dict_literal_unhashable_key': ('', r'''print({[]: 1})
+'''),
+    'dict_literal_nested_unhashable_key': ('', r'''print({([],): 1})
+'''),
+    'dict_read_unhashable_key': ('', r'''d = {}
+print(d[[]])
+'''),
+    'dict_write_unhashable_key': ('', r'''d = {}
+d[[]] = 1
+'''),
+    'dict_get_unhashable_key': ('', r'''d = {}
+print(d.get([]))
+'''),
+    'dict_contains_unhashable_key': ('', r'''print([] in {1: 2})
+'''),
+    'membership_non_iterable': ('', r'''print(1 in 3)
+'''),
+    'membership_string_left_type': ('', r'''print(1 in "123")
+'''),
+    'get_non_dict': ('', r'''print([1].get(0))
+'''),
+    'keys_non_dict': ('', r'''print([1].keys())
+'''),
+    'values_non_dict': ('', r'''print("ab".values())
+'''),
+    'items_non_dict': ('', r'''print((1,).items())
+'''),
+    'get_zero_args': ('', r'''d = {}
+print(d.get())
+'''),
+    'get_three_args': ('', r'''d = {}
+print(d.get(1, 2, 3))
+'''),
+    'keys_argument': ('', r'''d = {}
+print(d.keys(1))
+'''),
+    'values_argument': ('', r'''d = {}
+print(d.values(1))
+'''),
+    'items_argument': ('', r'''d = {}
+print(d.items(1))
+'''),
+    'dict_changed_size_during_iteration': ('', r'''d = {"a": 1}
+for k in d:
+    d["b"] = 2
+print(d)
+'''),
+    'dict_changed_size_via_alias': ('', r'''d = {"a": 1, "b": 2}
+e = d
+for k in d:
+    e["c"] = 3
+print(d)
+'''),
+    'dict_constructor_wrong_arity': ('', r'''print(dict(1))
+'''),
+    'append_on_dict': ('', r'''d = {}
+d.append(1)
 '''),
 }
 
@@ -684,6 +1013,12 @@ class XPythonRuntimeTests(unittest.TestCase):
 
     def test_iteration_break_and_continue_match_profile_expectations(self) -> None:
         self.assert_script("iter_control.py")
+
+    def test_dictionaries_indexing_methods_and_repr_match_profile_expectations(self) -> None:
+        self.assert_script("dicts.py")
+
+    def test_membership_operators_match_profile_expectations(self) -> None:
+        self.assert_script("membership.py")
 
     def test_container_and_loop_control_errors(self) -> None:
         with tempfile.TemporaryDirectory(prefix="x-python-errors-") as temporary:
