@@ -1,8 +1,9 @@
 import bigint
 
 // Python profile runtime: source -> lines -> AST -> evaluation.
-// Supported: ints (arbitrary precision), bool, str, None; print/len/str calls;
-// assignment, if/elif/else, while, for-range, pass, top-level def/return;
+// Supported: ints (arbitrary precision), bool, str, None, lists and tuples;
+// print/len/str calls, indexing, list append; assignment, if/elif/else, while,
+// for over range/list/tuple/string, break/continue, pass, top-level def/return;
 // + - * // % **, unary + - not, comparisons (including chains), and/or with
 // short-circuit operand return.
 
@@ -21,7 +22,11 @@ enum Expr {
     BinChain(Expr, [str], [Expr]),
     Compare(Expr, [str], [Expr]),
     BoolChain(str, Expr, [Expr]),
-    Call(str, [Expr])
+    Call(str, [Expr]),
+    ListLit([Expr]),
+    TupleLit([Expr]),
+    Index(Expr, Expr),
+    MethodCall(Expr, str, [Expr])
 }
 
 enum Stmt {
@@ -32,14 +37,19 @@ enum Stmt {
     While(Expr, [Stmt]),
     Def(str, [str], [Stmt]),
     Return(Expr),
-    For(str, Expr, [Stmt])
+    For(str, Expr, [Stmt]),
+    IndexAssign(Expr, Expr, Expr),
+    Break,
+    Continue
 }
 
 enum PyVal {
     PyInt(Big),
     PyBool(bool),
     PyStr(str),
-    PyNone
+    PyNone,
+    PyList([PyVal]),
+    PyTuple([PyVal])
 }
 
 record PyEnv(names: [str], vals: [PyVal])
@@ -53,7 +63,9 @@ record State(
     bad: [i64],
     msg: [str],
     ret_flag: [i64],
-    ret_val: [PyVal]
+    ret_val: [PyVal],
+    flow: [i64],
+    loop_depth: [i64]
 )
 
 record Scan(text: str, pos: [i64], bad: [i64], msg: [str])
@@ -501,6 +513,94 @@ fn parse_mul(scan: Scan) Expr {
     return Expr.BinChain(first, ops, rest)
 }
 
+fn parse_list_items(scan: Scan) [Expr] {
+    let items: [Expr] = []
+    let text = scan.text
+    let n = len(text)
+    scan_skip(scan)
+    if scan.bad[0] != 0 {
+        return items
+    }
+    if scan.pos[0] < n {
+        if char_at(text, scan.pos[0]) == "]" {
+            scan.pos[0] = scan.pos[0] + 1
+            return items
+        }
+    }
+    var more = true
+    while more and scan.bad[0] == 0 {
+        let e = parse_bool(scan, 0)
+        push(items, e)
+        scan_skip(scan)
+        if scan.bad[0] != 0 {
+            more = false
+        } else if scan.pos[0] >= n {
+            scan_fail(scan, "expected ']'")
+            more = false
+        } else if char_at(text, scan.pos[0]) == "," {
+            scan.pos[0] = scan.pos[0] + 1
+            scan_skip(scan)
+            if scan.pos[0] < n {
+                if char_at(text, scan.pos[0]) == "]" {
+                    scan.pos[0] = scan.pos[0] + 1
+                    more = false
+                }
+            }
+        } else if char_at(text, scan.pos[0]) == "]" {
+            scan.pos[0] = scan.pos[0] + 1
+            more = false
+        } else {
+            scan_fail(scan, "expected ',' or ']'")
+            more = false
+        }
+    }
+    return items
+}
+
+fn parse_tuple_after_first(scan: Scan, first: Expr) [Expr] {
+    let items: [Expr] = []
+    push(items, first)
+    let text = scan.text
+    let n = len(text)
+    scan_skip(scan)
+    if scan.pos[0] < n {
+        if char_at(text, scan.pos[0]) == "," {
+            scan.pos[0] = scan.pos[0] + 1
+            scan_skip(scan)
+        }
+    }
+    var more = true
+    while more and scan.bad[0] == 0 {
+        if scan.pos[0] < n and char_at(text, scan.pos[0]) == ")" {
+            scan.pos[0] = scan.pos[0] + 1
+            more = false
+        } else if scan.pos[0] >= n {
+            scan_fail(scan, "expected ')'")
+            more = false
+        } else {
+            let e = parse_bool(scan, 0)
+            push(items, e)
+            scan_skip(scan)
+            if scan.bad[0] != 0 {
+                more = false
+            } else if scan.pos[0] >= n {
+                scan_fail(scan, "expected ')'")
+                more = false
+            } else if char_at(text, scan.pos[0]) == "," {
+                scan.pos[0] = scan.pos[0] + 1
+                scan_skip(scan)
+            } else if char_at(text, scan.pos[0]) == ")" {
+                scan.pos[0] = scan.pos[0] + 1
+                more = false
+            } else {
+                scan_fail(scan, "expected ',' or ')'")
+                more = false
+            }
+        }
+    }
+    return items
+}
+
 fn parse_unary(scan: Scan) Expr {
     scan_skip(scan)
     if scan.bad[0] != 0 {
@@ -522,20 +622,39 @@ fn parse_unary(scan: Scan) Expr {
     var base = Expr.NoneLit
     if ch == "(" {
         scan.pos[0] = p + 1
-        base = parse_bool(scan, 0)
-        if scan.bad[0] != 0 {
-            return base
-        }
         scan_skip(scan)
         if scan.pos[0] >= n {
-            scan_fail(scan, "expected ')'")
+            scan_fail(scan, "expected expression inside '('")
             return base
         }
-        if char_at(text, scan.pos[0]) != ")" {
-            scan_fail(scan, "expected ')'")
-            return base
+        if char_at(text, scan.pos[0]) == ")" {
+            scan.pos[0] = scan.pos[0] + 1
+            base = Expr.TupleLit([])
+        } else {
+            let first = parse_bool(scan, 0)
+            if scan.bad[0] != 0 {
+                return first
+            }
+            scan_skip(scan)
+            if scan.pos[0] < n and char_at(text, scan.pos[0]) == "," {
+                let items = parse_tuple_after_first(scan, first)
+                base = Expr.TupleLit(items)
+            } else {
+                if scan.pos[0] >= n {
+                    scan_fail(scan, "expected ')'")
+                    return first
+                }
+                if char_at(text, scan.pos[0]) != ")" {
+                    scan_fail(scan, "expected ')'")
+                    return first
+                }
+                scan.pos[0] = scan.pos[0] + 1
+                base = first
+            }
         }
-        scan.pos[0] = scan.pos[0] + 1
+    } else if ch == "[" {
+        scan.pos[0] = p + 1
+        base = Expr.ListLit(parse_list_items(scan))
     } else if ch == "'" or ch == "\"" {
         base = parse_string(scan)
     } else if is_digit(ch) {
@@ -545,6 +664,52 @@ fn parse_unary(scan: Scan) Expr {
     } else {
         scan_fail(scan, "unexpected character '" + ch + "'")
         return Expr.NoneLit
+    }
+    if scan.bad[0] != 0 {
+        return base
+    }
+    var post = true
+    while post and scan.bad[0] == 0 {
+        scan_skip(scan)
+        let pp = scan.pos[0]
+        if pp < n and char_at(text, pp) == "[" {
+            scan.pos[0] = pp + 1
+            let index = parse_bool(scan, 0)
+            scan_skip(scan)
+            if scan.bad[0] == 0 {
+                if scan.pos[0] >= n {
+                    scan_fail(scan, "expected ']'")
+                } else if char_at(text, scan.pos[0]) != "]" {
+                    scan_fail(scan, "expected ']'")
+                } else {
+                    scan.pos[0] = scan.pos[0] + 1
+                }
+            }
+            base = Expr.Index(base, index)
+        } else if pp < n and char_at(text, pp) == "." {
+            scan.pos[0] = pp + 1
+            scan_skip(scan)
+            let mp = scan.pos[0]
+            if mp >= n or not is_ident_start(char_at(text, mp)) {
+                scan_fail(scan, "expected method name after '.'")
+                post = false
+            } else {
+                let mend = scan_ident_end(text, mp)
+                let method = substring(text, mp, mend)
+                scan.pos[0] = mend
+                scan_skip(scan)
+                if scan.pos[0] >= n or char_at(text, scan.pos[0]) != "(" {
+                    scan_fail(scan, "expected '(' after method name")
+                    post = false
+                } else {
+                    scan.pos[0] = scan.pos[0] + 1
+                    let margs = parse_call_args(scan)
+                    base = Expr.MethodCall(base, method, margs)
+                }
+            }
+        } else {
+            post = false
+        }
     }
     if scan.bad[0] != 0 {
         return base
@@ -841,9 +1006,75 @@ fn split_semicolons(code: str) [str] {
     return parts
 }
 
+fn find_single_equals(code: str) i64 {
+    let n = len(code)
+    var quote = ""
+    var depth = 0
+    var i = 0
+    while i < n {
+        let ch = char_at(code, i)
+        if quote != "" {
+            if ch == "\\" {
+                i = i + 2
+            } else if ch == quote {
+                quote = ""
+                i = i + 1
+            } else {
+                i = i + 1
+            }
+        } else if ch == "'" or ch == "\"" {
+            quote = ch
+            i = i + 1
+        } else if ch == "(" or ch == "[" or ch == "{" {
+            depth = depth + 1
+            i = i + 1
+        } else if ch == ")" or ch == "]" or ch == "}" {
+            depth = depth - 1
+            i = i + 1
+        } else if ch == "=" and depth == 0 {
+            var prev = ""
+            var next = ""
+            if i > 0 {
+                prev = char_at(code, i - 1)
+            }
+            if i + 1 < n {
+                next = char_at(code, i + 1)
+            }
+            if prev != "=" and prev != "!" and prev != "<" and prev != ">"
+                and next != "=" {
+                return i
+            }
+            i = i + 1
+        } else {
+            i = i + 1
+        }
+    }
+    return -1
+}
+
+fn assignment_bad(bad: [i64], msg: [str]) Stmt {
+    bad[0] = 1
+    msg[0] = "unsupported assignment target"
+    return Stmt.Pass
+}
+
+fn assignment_from_target(bad: [i64], msg: [str], lhs: Expr, rhs: Expr) Stmt {
+    return match lhs {
+        Expr.Name(name) => Stmt.Assign(name, rhs),
+        Expr.Index(base, index) => Stmt.IndexAssign(base, index, rhs),
+        _ => assignment_bad(bad, msg)
+    }
+}
+
 fn parse_simple(code: str, bad: [i64], msg: [str]) Stmt {
     if code == "pass" {
         return Stmt.Pass
+    }
+    if code == "break" {
+        return Stmt.Break
+    }
+    if code == "continue" {
+        return Stmt.Continue
     }
     if starts_keyword(code, "return") {
         let rest = trim_text(substring(code, 6, len(code)))
@@ -853,29 +1084,29 @@ fn parse_simple(code: str, bad: [i64], msg: [str]) Stmt {
         let value = parse_expr(rest, bad, msg)
         return Stmt.Return(value)
     }
-    if is_ident_start(char_at(code, 0)) {
-        let name_end = scan_ident_end(code, 0)
-        let name = substring(code, 0, name_end)
-        var j = name_end
-        while j < len(code) and is_space(char_at(code, j)) {
-            j = j + 1
+    let eq = find_single_equals(code)
+    if eq >= 0 {
+        let lhs_text = trim_text(substring(code, 0, eq))
+        let rhs_text = trim_text(substring(code, eq + 1, len(code)))
+        if lhs_text == "" {
+            bad[0] = 1
+            msg[0] = "expected assignment target"
+            return Stmt.Pass
         }
-        if j < len(code) and char_at(code, j) == "=" {
-            var is_eq = true
-            if j + 1 < len(code) and char_at(code, j + 1) == "=" {
-                is_eq = false
-            }
-            if is_eq {
-                let rhs_text = trim_text(substring(code, j + 1, len(code)))
-                if rhs_text == "" {
-                    bad[0] = 1
-                    msg[0] = "expected expression after '='"
-                    return Stmt.Pass
-                }
-                let rhs = parse_expr(rhs_text, bad, msg)
-                return Stmt.Assign(name, rhs)
-            }
+        if rhs_text == "" {
+            bad[0] = 1
+            msg[0] = "expected expression after '='"
+            return Stmt.Pass
         }
+        let lhs = parse_expr(lhs_text, bad, msg)
+        if bad[0] != 0 {
+            return Stmt.Pass
+        }
+        let rhs = parse_expr(rhs_text, bad, msg)
+        if bad[0] != 0 {
+            return Stmt.Pass
+        }
+        return assignment_from_target(bad, msg, lhs, rhs)
     }
     if starts_keyword(code, "print") {
         let rest = trim_text(substring(code, 5, len(code)))
@@ -1262,7 +1493,9 @@ fn is_truthy(v: PyVal) bool {
         PyVal.PyNone => false,
         PyVal.PyBool(b) => b,
         PyVal.PyStr(s) => len(s) > 0,
-        PyVal.PyInt(n) => not big_is_zero(n)
+        PyVal.PyInt(n) => not big_is_zero(n),
+        PyVal.PyList(items) => len(items) > 0,
+        PyVal.PyTuple(items) => len(items) > 0
     }
 }
 
@@ -1273,12 +1506,98 @@ fn bool_text(b: bool) str {
     return "False"
 }
 
-fn value_text(v: PyVal) str {
+fn contains_char(text: str, needle: str) bool {
+    var i = 0
+    while i < len(text) {
+        if char_at(text, i) == needle {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+fn hex_digit(value: i64) str {
+    if value < 10 {
+        return int_to_str(value)
+    }
+    return char_at("abcdef", value - 10)
+}
+
+fn repr_string(text: str) str {
+    var quote = "'"
+    if contains_char(text, "'") and not contains_char(text, "\"") {
+        quote = "\""
+    }
+    var out = quote
+    var i = 0
+    while i < len(text) {
+        let ch = char_at(text, i)
+        let code = ord(ch)
+        if ch == "\\" {
+            out = out + "\\\\"
+        } else if ch == quote {
+            out = out + "\\" + quote
+        } else if ch == "\n" {
+            out = out + "\\n"
+        } else if ch == "\r" {
+            out = out + "\\r"
+        } else if ch == "\t" {
+            out = out + "\\t"
+        } else if code < 32 or code == 127 {
+            out = out + "\\x" + hex_digit(code / 16) + hex_digit(code % 16)
+        } else {
+            out = out + ch
+        }
+        i = i + 1
+    }
+    return out + quote
+}
+
+fn list_repr(items: [PyVal]) str {
+    var out = "["
+    var i = 0
+    while i < len(items) {
+        if i > 0 {
+            out = out + ", "
+        }
+        out = out + value_repr(items[i])
+        i = i + 1
+    }
+    return out + "]"
+}
+
+fn tuple_repr(items: [PyVal]) str {
+    var out = "("
+    var i = 0
+    while i < len(items) {
+        if i > 0 {
+            out = out + ", "
+        }
+        out = out + value_repr(items[i])
+        i = i + 1
+    }
+    if len(items) == 1 {
+        out = out + ","
+    }
+    return out + ")"
+}
+
+fn value_repr(v: PyVal) str {
     return match v {
         PyVal.PyNone => "None",
         PyVal.PyBool(b) => bool_text(b),
+        PyVal.PyStr(s) => repr_string(s),
+        PyVal.PyInt(n) => big_to_text(n),
+        PyVal.PyList(items) => list_repr(items),
+        PyVal.PyTuple(items) => tuple_repr(items)
+    }
+}
+
+fn value_text(v: PyVal) str {
+    return match v {
         PyVal.PyStr(s) => s,
-        PyVal.PyInt(n) => big_to_text(n)
+        _ => value_repr(v)
     }
 }
 
@@ -1294,7 +1613,9 @@ fn is_numeric(v: PyVal) bool {
         PyVal.PyInt(n) => true,
         PyVal.PyBool(b) => true,
         PyVal.PyStr(s) => false,
-        PyVal.PyNone => false
+        PyVal.PyNone => false,
+        PyVal.PyList(items) => false,
+        PyVal.PyTuple(items) => false
     }
 }
 
@@ -1309,6 +1630,36 @@ fn is_none(v: PyVal) bool {
     return match v {
         PyVal.PyNone => true,
         _ => false
+    }
+}
+
+fn is_list(v: PyVal) bool {
+    return match v {
+        PyVal.PyList(items) => true,
+        _ => false
+    }
+}
+
+fn is_tuple(v: PyVal) bool {
+    return match v {
+        PyVal.PyTuple(items) => true,
+        _ => false
+    }
+}
+
+fn list_items(v: PyVal) [PyVal] {
+    let empty: [PyVal] = []
+    return match v {
+        PyVal.PyList(items) => items,
+        _ => empty
+    }
+}
+
+fn tuple_items(v: PyVal) [PyVal] {
+    let empty: [PyVal] = []
+    return match v {
+        PyVal.PyTuple(items) => items,
+        _ => empty
     }
 }
 
@@ -1355,6 +1706,20 @@ fn str_cmp(a: str, b: str) i64 {
     return 0
 }
 
+fn seq_equal(a: [PyVal], b: [PyVal]) bool {
+    if len(a) != len(b) {
+        return false
+    }
+    var i = 0
+    while i < len(a) {
+        if not value_equal(a[i], b[i]) {
+            return false
+        }
+        i = i + 1
+    }
+    return true
+}
+
 fn value_equal(a: PyVal, b: PyVal) bool {
     return match a {
         PyVal.PyNone => is_none(b),
@@ -1370,6 +1735,14 @@ fn value_equal(a: PyVal, b: PyVal) bool {
         PyVal.PyInt(x) => match b {
             PyVal.PyInt(y) => big_cmp(x, y) == 0,
             PyVal.PyBool(y) => big_cmp(x, bool_big(y)) == 0,
+            _ => false
+        },
+        PyVal.PyList(x) => match b {
+            PyVal.PyList(y) => seq_equal(x, y),
+            _ => false
+        },
+        PyVal.PyTuple(x) => match b {
+            PyVal.PyTuple(y) => seq_equal(x, y),
             _ => false
         }
     }
@@ -1397,12 +1770,72 @@ fn order_int(cmp: i64, op: str) bool {
     return false
 }
 
+fn seq_order(state: State, a: [PyVal], b: [PyVal]) i64 {
+    var n = len(a)
+    if len(b) < n {
+        n = len(b)
+    }
+    var i = 0
+    while i < n {
+        let left = a[i]
+        let right = b[i]
+        if not value_equal(left, right) {
+            var cmp = 0
+            if is_numeric(left) and is_numeric(right) {
+                cmp = big_cmp(value_big(left), value_big(right))
+            } else if is_string(left) and is_string(right) {
+                cmp = str_cmp(value_string(left), value_string(right))
+            } else if is_list(left) and is_list(right) {
+                cmp = seq_order(state, list_items(left), list_items(right))
+            } else if is_tuple(left) and is_tuple(right) {
+                cmp = seq_order(state, tuple_items(left), tuple_items(right))
+            } else {
+                state.bad[0] = 1
+                state.msg[0] = "unorderable types"
+                return 0
+            }
+            if state.bad[0] != 0 {
+                return 0
+            }
+            if cmp != 0 {
+                return cmp
+            }
+        }
+        i = i + 1
+    }
+    if len(a) < len(b) {
+        return -1
+    }
+    if len(a) > len(b) {
+        return 1
+    }
+    return 0
+}
+
 fn compare_values(state: State, a: PyVal, b: PyVal, op: str) bool {
     if is_numeric(a) and is_numeric(b) {
         return order_int(big_cmp(value_big(a), value_big(b)), op)
     }
     if is_string(a) and is_string(b) {
         return order_int(str_cmp(value_string(a), value_string(b)), op)
+    }
+    if (is_list(a) and is_list(b)) or (is_tuple(a) and is_tuple(b)) {
+        if op == "==" {
+            return value_equal(a, b)
+        }
+        if op == "!=" {
+            return not value_equal(a, b)
+        }
+        var cmp = 0
+        if is_list(a) {
+            cmp = seq_order(state, list_items(a), list_items(b))
+        } else {
+            cmp = seq_order(state, tuple_items(a), tuple_items(b))
+        }
+        if state.bad[0] != 0 {
+            return false
+        }
+        return order_int(cmp, op)
     }
     if op == "==" {
         return value_equal(a, b)
@@ -1714,8 +2147,14 @@ fn eval_call(state: State, name: str, args: [Expr]) PyVal {
         if is_string(v) {
             return PyVal.PyInt(big_from_i64(len(value_string(v))))
         }
+        if is_list(v) {
+            return PyVal.PyInt(big_from_i64(len(list_items(v))))
+        }
+        if is_tuple(v) {
+            return PyVal.PyInt(big_from_i64(len(tuple_items(v))))
+        }
         state.bad[0] = 1
-        state.msg[0] = "len() expects a string"
+        state.msg[0] = "len() expects a string, list or tuple"
         return PyVal.PyNone
     }
     if name == "str" {
@@ -1729,6 +2168,21 @@ fn eval_call(state: State, name: str, args: [Expr]) PyVal {
             return PyVal.PyNone
         }
         return PyVal.PyStr(value_text(v))
+    }
+    if name == "bool" {
+        if len(args) > 1 {
+            state.bad[0] = 1
+            state.msg[0] = "bool() takes at most one argument"
+            return PyVal.PyNone
+        }
+        if len(args) == 0 {
+            return PyVal.PyBool(false)
+        }
+        let v = eval_expr(state, args[0])
+        if state.bad[0] != 0 {
+            return PyVal.PyNone
+        }
+        return PyVal.PyBool(is_truthy(v))
     }
     let values: [PyVal] = []
     var i = 0
@@ -1774,16 +2228,154 @@ fn eval_call(state: State, name: str, args: [Expr]) PyVal {
     }
     let saved_flag = state.ret_flag[0]
     let saved_val = state.ret_val[0]
+    let saved_flow = state.flow[0]
+    let saved_loop_depth = state.loop_depth[0]
     state.ret_flag[0] = 0
+    state.flow[0] = 0
+    state.loop_depth[0] = 0
     let ignored = run_block(state, callee.body)
     var result = PyVal.PyNone
     if state.ret_flag[0] == 1 {
         result = state.ret_val[0]
     }
+    if state.bad[0] == 0 and state.flow[0] != 0 {
+        state.bad[0] = 1
+        if state.flow[0] == 1 {
+            state.msg[0] = "'break' outside loop"
+        } else {
+            state.msg[0] = "'continue' outside loop"
+        }
+    }
     state.ret_flag[0] = saved_flag
     state.ret_val[0] = saved_val
+    state.flow[0] = saved_flow
+    state.loop_depth[0] = saved_loop_depth
     state.depth[0] = new_depth - 1
     return result
+}
+
+fn index_to_i64(state: State, v: PyVal) i64 {
+    if not is_numeric(v) {
+        state.bad[0] = 1
+        state.msg[0] = "indices must be integers"
+        return 0
+    }
+    let n = value_big(v)
+    let k = big_exponent_i64(n)
+    if k >= 0 {
+        return k
+    }
+    let magnitude = big_exponent_i64(big_neg(n))
+    if magnitude >= 0 {
+        return 0 - magnitude
+    }
+    state.bad[0] = 1
+    state.msg[0] = "index is too large"
+    return 0
+}
+
+fn normalize_index(state: State, index: i64, count: i64) i64 {
+    var i = index
+    if i < 0 {
+        i = i + count
+    }
+    if i < 0 or i >= count {
+        state.bad[0] = 1
+        state.msg[0] = "index out of range"
+        return 0
+    }
+    return i
+}
+
+fn eval_index(state: State, base_expr: Expr, index_expr: Expr) PyVal {
+    let base = eval_expr(state, base_expr)
+    if state.bad[0] != 0 {
+        return PyVal.PyNone
+    }
+    let index_val = eval_expr(state, index_expr)
+    if state.bad[0] != 0 {
+        return PyVal.PyNone
+    }
+    let index = index_to_i64(state, index_val)
+    if state.bad[0] != 0 {
+        return PyVal.PyNone
+    }
+    if is_list(base) {
+        let items = list_items(base)
+        let i = normalize_index(state, index, len(items))
+        if state.bad[0] != 0 {
+            return PyVal.PyNone
+        }
+        return items[i]
+    }
+    if is_tuple(base) {
+        let items = tuple_items(base)
+        let i = normalize_index(state, index, len(items))
+        if state.bad[0] != 0 {
+            return PyVal.PyNone
+        }
+        return items[i]
+    }
+    if is_string(base) {
+        let text = value_string(base)
+        let i = normalize_index(state, index, len(text))
+        if state.bad[0] != 0 {
+            return PyVal.PyNone
+        }
+        return PyVal.PyStr(char_at(text, i))
+    }
+    state.bad[0] = 1
+    state.msg[0] = "object is not subscriptable"
+    return PyVal.PyNone
+}
+
+fn eval_elements(state: State, elems: [Expr]) [PyVal] {
+    let values: [PyVal] = []
+    var i = 0
+    while i < len(elems) and state.bad[0] == 0 {
+        let v = eval_expr(state, elems[i])
+        if state.bad[0] == 0 {
+            push(values, v)
+        }
+        i = i + 1
+    }
+    return values
+}
+
+fn eval_method(state: State, base_expr: Expr, method: str, args: [Expr]) PyVal {
+    let base = eval_expr(state, base_expr)
+    if state.bad[0] != 0 {
+        return PyVal.PyNone
+    }
+    let values: [PyVal] = []
+    var i = 0
+    while i < len(args) and state.bad[0] == 0 {
+        let v = eval_expr(state, args[i])
+        if state.bad[0] == 0 {
+            push(values, v)
+        }
+        i = i + 1
+    }
+    if state.bad[0] != 0 {
+        return PyVal.PyNone
+    }
+    if method == "append" {
+        if not is_list(base) {
+            state.bad[0] = 1
+            state.msg[0] = "append() is only supported on lists"
+            return PyVal.PyNone
+        }
+        if len(values) != 1 {
+            state.bad[0] = 1
+            state.msg[0] = "append() takes exactly one argument"
+            return PyVal.PyNone
+        }
+        push(list_items(base), values[0])
+        return PyVal.PyNone
+    }
+    state.bad[0] = 1
+    state.msg[0] = "unsupported method '" + method + "'"
+    return PyVal.PyNone
 }
 
 fn eval_expr(state: State, e: Expr) PyVal {
@@ -1803,7 +2395,11 @@ fn eval_expr(state: State, e: Expr) PyVal {
         Expr.BinChain(first, ops, rest) => eval_binchain(state, first, ops, rest),
         Expr.Compare(left, ops, rights) => eval_compare(state, left, ops, rights),
         Expr.BoolChain(op, first, rest) => eval_boolchain(state, op, first, rest),
-        Expr.Call(name, args) => eval_call(state, name, args)
+        Expr.Call(name, args) => eval_call(state, name, args),
+        Expr.ListLit(elems) => PyVal.PyList(eval_elements(state, elems)),
+        Expr.TupleLit(elems) => PyVal.PyTuple(eval_elements(state, elems)),
+        Expr.Index(base, index) => eval_index(state, base, index),
+        Expr.MethodCall(base, method, args) => eval_method(state, base, method, args)
     }
 }
 
@@ -1838,19 +2434,58 @@ fn finish_return(state: State, value: PyVal) PyVal {
     return PyVal.PyNone
 }
 
+fn set_flow(state: State, value: i64) PyVal {
+    state.flow[0] = value
+    return PyVal.PyNone
+}
+
+fn finish_index_assign(state: State, base_expr: Expr, index_expr: Expr, value: PyVal) PyVal {
+    if state.bad[0] != 0 {
+        return PyVal.PyNone
+    }
+    let target = eval_expr(state, base_expr)
+    if state.bad[0] != 0 {
+        return PyVal.PyNone
+    }
+    if not is_list(target) {
+        state.bad[0] = 1
+        state.msg[0] = "object does not support item assignment"
+        return PyVal.PyNone
+    }
+    let index_val = eval_expr(state, index_expr)
+    if state.bad[0] != 0 {
+        return PyVal.PyNone
+    }
+    let items = list_items(target)
+    let index = index_to_i64(state, index_val)
+    if state.bad[0] != 0 {
+        return PyVal.PyNone
+    }
+    let i = normalize_index(state, index, len(items))
+    if state.bad[0] != 0 {
+        return PyVal.PyNone
+    }
+    items[i] = value
+    return PyVal.PyNone
+}
+
 fn run_block(state: State, stmts: [Stmt]) PyVal {
     var last = PyVal.PyNone
     var i = 0
-    while i < len(stmts) and state.bad[0] == 0 and state.ret_flag[0] == 0 {
+    while i < len(stmts) and state.bad[0] == 0 and state.ret_flag[0] == 0
+        and state.flow[0] == 0 {
         last = match stmts[i] {
             Stmt.Pass => PyVal.PyNone,
             Stmt.Assign(name, value) => finish_assign(state, name, eval_expr(state, value)),
+            Stmt.IndexAssign(base, index, value) => finish_index_assign(state, base, index, eval_expr(state, value)),
             Stmt.ExprStmt(expr) => eval_expr(state, expr),
             Stmt.If(cond, body, orelse) => exec_if(state, cond, body, orelse),
             Stmt.While(cond, body) => exec_while(state, cond, body),
             Stmt.Def(name, params, body) => exec_def(state, name, params, body),
             Stmt.Return(expr) => finish_return(state, eval_expr(state, expr)),
-            Stmt.For(name, header, body) => exec_for(state, name, header, body)
+            Stmt.For(name, header, body) => exec_for(state, name, header, body),
+            Stmt.Break => set_flow(state, 1),
+            Stmt.Continue => set_flow(state, 2)
         }
         i = i + 1
     }
@@ -1877,112 +2512,176 @@ fn exec_if(state: State, cond: Expr, body: [Stmt], orelse: [Stmt]) PyVal {
 
 fn exec_while(state: State, cond: Expr, body: [Stmt]) PyVal {
     var looping = true
+    state.loop_depth[0] = state.loop_depth[0] + 1
     while looping and state.bad[0] == 0 and state.ret_flag[0] == 0 {
         let c = eval_expr(state, cond)
         if state.bad[0] != 0 {
+            state.loop_depth[0] = state.loop_depth[0] - 1
             return PyVal.PyNone
         }
         if is_truthy(c) {
             let ignored = run_block(state, body)
-        } else {
-            looping = false
-        }
-    }
-    return PyVal.PyNone
-}
-
-fn range_args_named(state: State, name: str, args: [Expr]) [Expr] {
-    if name != "range" {
-        state.bad[0] = 1
-        state.msg[0] = "for loop expects range(...)"
-    }
-    return args
-}
-
-fn range_args_bad(state: State) [Expr] {
-    state.bad[0] = 1
-    state.msg[0] = "for loop expects range(...)"
-    let empty: [Expr] = []
-    return empty
-}
-
-fn for_header_args(state: State, header: Expr) [Expr] {
-    return match header {
-        Expr.Call(name, args) => range_args_named(state, name, args),
-        _ => range_args_bad(state)
-    }
-}
-
-fn exec_for(state: State, name: str, header: Expr, body: [Stmt]) PyVal {
-    let args = for_header_args(state, header)
-    if state.bad[0] != 0 {
-        return PyVal.PyNone
-    }
-    let n = len(args)
-    if n < 1 or n > 3 {
-        state.bad[0] = 1
-        state.msg[0] = "range() takes 1 to 3 arguments"
-        return PyVal.PyNone
-    }
-    let vals: [PyVal] = []
-    var i = 0
-    while i < n and state.bad[0] == 0 {
-        let v = eval_expr(state, args[i])
-        if state.bad[0] == 0 {
-            push(vals, v)
-        }
-        i = i + 1
-    }
-    if state.bad[0] != 0 {
-        return PyVal.PyNone
-    }
-    var k = 0
-    while k < n {
-        if not is_numeric(vals[k]) {
-            state.bad[0] = 1
-            state.msg[0] = "range() arguments must be integers"
-            return PyVal.PyNone
-        }
-        k = k + 1
-    }
-    var start = big_zero()
-    var stop = big_zero()
-    var step = big_from_i64(1)
-    if n == 1 {
-        stop = value_big(vals[0])
-    } else if n == 2 {
-        start = value_big(vals[0])
-        stop = value_big(vals[1])
-    } else {
-        start = value_big(vals[0])
-        stop = value_big(vals[1])
-        step = value_big(vals[2])
-    }
-    if big_is_zero(step) {
-        state.bad[0] = 1
-        state.msg[0] = "range() arg 3 must not be zero"
-        return PyVal.PyNone
-    }
-    let forward = big_cmp(step, big_zero()) > 0
-    var current = start
-    var looping = true
-    while looping and state.bad[0] == 0 and state.ret_flag[0] == 0 {
-        var go = false
-        if forward {
-            go = big_cmp(current, stop) < 0
-        } else {
-            go = big_cmp(current, stop) > 0
-        }
-        if go {
-            assign_name(state, name, PyVal.PyInt(current))
-            let ignored = run_block(state, body)
-            if state.bad[0] == 0 and state.ret_flag[0] == 0 {
-                current = big_add(current, step)
+            if state.flow[0] == 1 {
+                state.flow[0] = 0
+                looping = false
+            } else if state.flow[0] == 2 {
+                state.flow[0] = 0
             }
         } else {
             looping = false
         }
     }
+    state.loop_depth[0] = state.loop_depth[0] - 1
+    return PyVal.PyNone
+}
+
+fn header_call_name(header: Expr) str {
+    return match header {
+        Expr.Call(name, args) => name,
+        _ => ""
+    }
+}
+
+fn header_call_args(header: Expr) [Expr] {
+    let empty: [Expr] = []
+    return match header {
+        Expr.Call(name, args) => args,
+        _ => empty
+    }
+}
+
+fn exec_for(state: State, name: str, header: Expr, body: [Stmt]) PyVal {
+    if header_call_name(header) == "range" {
+        let args = header_call_args(header)
+        let n = len(args)
+        if n < 1 or n > 3 {
+            state.bad[0] = 1
+            state.msg[0] = "range() takes 1 to 3 arguments"
+            return PyVal.PyNone
+        }
+        let vals: [PyVal] = []
+        var i = 0
+        while i < n and state.bad[0] == 0 {
+            let v = eval_expr(state, args[i])
+            if state.bad[0] == 0 {
+                push(vals, v)
+            }
+            i = i + 1
+        }
+        if state.bad[0] != 0 {
+            return PyVal.PyNone
+        }
+        var k = 0
+        while k < n {
+            if not is_numeric(vals[k]) {
+                state.bad[0] = 1
+                state.msg[0] = "range() arguments must be integers"
+                return PyVal.PyNone
+            }
+            k = k + 1
+        }
+        var start = big_zero()
+        var stop = big_zero()
+        var step = big_from_i64(1)
+        if n == 1 {
+            stop = value_big(vals[0])
+        } else if n == 2 {
+            start = value_big(vals[0])
+            stop = value_big(vals[1])
+        } else {
+            start = value_big(vals[0])
+            stop = value_big(vals[1])
+            step = value_big(vals[2])
+        }
+        if big_is_zero(step) {
+            state.bad[0] = 1
+            state.msg[0] = "range() arg 3 must not be zero"
+            return PyVal.PyNone
+        }
+        let forward = big_cmp(step, big_zero()) > 0
+        var current = start
+        var looping = true
+        state.loop_depth[0] = state.loop_depth[0] + 1
+        while looping and state.bad[0] == 0 and state.ret_flag[0] == 0 {
+            var go = false
+            if forward {
+                go = big_cmp(current, stop) < 0
+            } else {
+                go = big_cmp(current, stop) > 0
+            }
+            if go {
+                assign_name(state, name, PyVal.PyInt(current))
+                let ignored = run_block(state, body)
+                if state.flow[0] == 1 {
+                    state.flow[0] = 0
+                    looping = false
+                } else if state.bad[0] == 0 and state.ret_flag[0] == 0 {
+                    if state.flow[0] == 2 {
+                        state.flow[0] = 0
+                    }
+                    current = big_add(current, step)
+                }
+            } else {
+                looping = false
+            }
+        }
+        state.loop_depth[0] = state.loop_depth[0] - 1
+        return PyVal.PyNone
+    }
+    let iter = eval_expr(state, header)
+    if state.bad[0] != 0 {
+        return PyVal.PyNone
+    }
+    var kind = 0
+    var items: [PyVal] = []
+    var text = ""
+    if is_list(iter) {
+        kind = 1
+        items = list_items(iter)
+    } else if is_tuple(iter) {
+        kind = 2
+        items = tuple_items(iter)
+    } else if is_string(iter) {
+        kind = 3
+        text = value_string(iter)
+    } else {
+        state.bad[0] = 1
+        state.msg[0] = "object is not iterable"
+        return PyVal.PyNone
+    }
+    state.loop_depth[0] = state.loop_depth[0] + 1
+    var index = 0
+    var looping = true
+    while looping and state.bad[0] == 0 and state.ret_flag[0] == 0 {
+        var next_value = PyVal.PyNone
+        if kind == 3 {
+            if index < len(text) {
+                next_value = PyVal.PyStr(char_at(text, index))
+            } else {
+                looping = false
+            }
+        } else {
+            if index < len(items) {
+                next_value = items[index]
+            } else {
+                looping = false
+            }
+        }
+        if looping {
+            assign_name(state, name, next_value)
+            let ignored = run_block(state, body)
+            if state.flow[0] == 1 {
+                state.flow[0] = 0
+                looping = false
+            } else {
+                if state.flow[0] == 2 {
+                    state.flow[0] = 0
+                }
+                index = index + 1
+            }
+        }
+    }
+    state.loop_depth[0] = state.loop_depth[0] - 1
     return PyVal.PyNone
 }
 
@@ -2018,7 +2717,7 @@ fn main() i64 {
     let funcs: [PyFunction] = []
     let rets: [PyVal] = [PyVal.PyNone]
     let state = State(frames: frames, depth: [0], funcs: funcs, bad: [0], msg: [""],
-                      ret_flag: [0], ret_val: rets)
+                      ret_flag: [0], ret_val: rets, flow: [0], loop_depth: [0])
     let ignored = run_block(state, program)
     if state.bad[0] != 0 {
         print("python: error: " + state.msg[0])
@@ -2026,6 +2725,14 @@ fn main() i64 {
     }
     if state.ret_flag[0] != 0 {
         print("python: error: 'return' outside function")
+        return 1
+    }
+    if state.flow[0] != 0 {
+        if state.flow[0] == 1 {
+            print("python: error: 'break' outside loop")
+        } else {
+            print("python: error: 'continue' outside loop")
+        }
         return 1
     }
     return 0

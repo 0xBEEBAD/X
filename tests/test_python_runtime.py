@@ -310,6 +310,276 @@ print(loop_local(), i)
         "2 -1\n"
         "1 99\n",
     ),
+    'containers.py': (
+        r'''# lists and tuples: literals, indexing, mutation, len, truthiness, equality, repr
+print([])
+print([1, 2, 3,])
+print(len([]), len([1, 2, 3]))
+xs = [1, 2, 3]
+ys = xs
+zs = [1, 2, 3]
+print(xs[0], xs[2], xs[-1], xs[-3])
+ys.append(4)
+print(xs, ys, zs, len(xs))
+print(ys.append(5))
+ys[0] = 100
+ys[-1] = 500
+print(xs, zs)
+xs[1] = xs[2] + xs[0]
+print(xs, zs)
+nested = [[1, 2], [3, 4]]
+row = nested[1]
+row[0] = 33
+nested[0][1] = 22
+print(nested, row, nested[0][0])
+print([], [1], [[2, [3]]])
+print([True, False, None, 123456789012345678901234567890, "a", "b'c", "d\"e"])
+print(bool([]), bool([0]), bool(()), bool((1,)), bool(), bool(1), bool(""))
+print([] == [], [1, 2] == [1, 2], [1, 2] == [2, 1], [1, 2] != [1, 3])
+print([1, [2, 3]] == [1, [2, 3]], [1, [2, 3]] == [1, [2, 4]])
+print([1, 2] == (1, 2), (1, 2) == [1, 2], (1,) == (1, 2))
+if []:
+    print("bad")
+else:
+    print("empty-false")
+if [0]:
+    print("nonempty-true")
+print([] or "empty-default", [1] and "nonempty")
+t = ()
+print(t, len(t), bool(t))
+u = (1,)
+print(u, len(u), bool(u), u[0], u[-1])
+v = (1, 2, "a", True, None)
+print(v, len(v), v[1], v[-2])
+w = (1, (2, 3), [4, 5])
+print(w, w[1][0], w[2][-1], w[-1][0])
+print((1, 2) == (1, 2), (1, 2) == (2, 1), (1, 2) != (1, 3))
+print((1, [2, 3]) == (1, [2, 3]), (1, [2, 3]) == (1, [2, 4]))
+print(not (), () or "empty-tuple")
+print([1, 2] < [1, 3], [1, 2] <= [1, 2], [2] > [1, 9], [1, 2] >= [1, 2])
+print((1, 2) < (1, 3), (1, 2) <= (1, 2))
+s = "héllo"
+print(len(s), s[0], s[1], s[-1], s[-5])
+t2 = "a\nb\tc"
+print(len(t2), t2[1] == "\n", t2[2] == "\t")
+print("abc"[1], "abc"[-2])
+esc = ["a'b", "c\"d", "line\nbreak", "tab\there", "back\\slash", ""]
+print(esc)
+print((esc[0], esc[1], esc[2]))
+print(str(esc))
+print(str((1, "x")))
+''',
+        '[]\n'
+        '[1, 2, 3]\n'
+        '0 3\n'
+        '1 3 3 1\n'
+        '[1, 2, 3, 4] [1, 2, 3, 4] [1, 2, 3] 4\n'
+        'None\n'
+        '[100, 2, 3, 4, 500] [1, 2, 3]\n'
+        '[100, 103, 3, 4, 500] [1, 2, 3]\n'
+        '[[1, 22], [33, 4]] [33, 4] 1\n'
+        '[] [1] [[2, [3]]]\n'
+        '[True, False, None, 123456789012345678901234567890, \'a\', "b\'c", \'d"e\']\n'
+        'False True False True False True False\n'
+        'True True False True\n'
+        'True False\n'
+        'False False False\n'
+        'empty-false\n'
+        'nonempty-true\n'
+        'empty-default nonempty\n'
+        '() 0 False\n'
+        '(1,) 1 True 1 1\n'
+        "(1, 2, 'a', True, None) 5 2 True\n"
+        '(1, (2, 3), [4, 5]) 2 5 4\n'
+        'True False True\n'
+        'True False\n'
+        'True empty-tuple\n'
+        'True True True True\n'
+        'True True\n'
+        '5 h é o h\n'
+        '5 True False\n'
+        'b b\n'
+        '["a\'b", \'c"d\', \'line\\nbreak\', \'tab\\there\', \'back\\\\slash\', \'\']\n'
+        '("a\'b", \'c"d\', \'line\\nbreak\')\n'
+        '["a\'b", \'c"d\', \'line\\nbreak\', \'tab\\there\', \'back\\\\slash\', \'\']\n'
+        "(1, 'x')\n"
+    ),
+    'iter_control.py': (
+        r'''# for over list, tuple and string; break, continue, return and mutation during iteration
+def values():
+    return [10, 20, 30]
+
+def inner():
+    total = 0
+    for x in [1, 2, 3, 4]:
+        if x == 2:
+            continue
+        if x == 4:
+            break
+        total = total + x
+    return total
+
+def find(xs, target):
+    for x in xs:
+        if x == target:
+            return [x, len(xs)]
+    return None
+
+def collect(n):
+    out = []
+    i = 0
+    while i < n:
+        out.append(i * i)
+        i = i + 1
+    return out
+
+total = 0
+for x in values():
+    total = total + x
+print(total)
+print(inner())
+print(find([1, 2, 3], 2))
+print(find([1, 2, 3], 9))
+print(collect(5))
+print(collect(0))
+for x in (5, 6, 7):
+    print(x)
+for ch in "aé":
+    print(ch)
+for x in []:
+    print("never")
+for x in ():
+    print("never")
+for ch in "":
+    print("never")
+print("done")
+x = "global"
+def local_scope():
+    for x in [1, 2]:
+        pass
+    return x
+print(local_scope(), x)
+i = 0
+total = 0
+while i < 10:
+    i = i + 1
+    if i % 2 == 0:
+        continue
+    if i > 7:
+        break
+    total = total + i
+print(total, i)
+outer = 0
+while outer < 3:
+    outer = outer + 1
+    inner_i = 0
+    while inner_i < 5:
+        inner_i = inner_i + 1
+        if inner_i == 2:
+            continue
+        if inner_i == 4:
+            break
+        print(outer, inner_i)
+print("after", outer)
+count = 0
+for a in [1, 2, 3]:
+    for b in [10, 20]:
+        if b == 20:
+            break
+        count = count + a + b
+    if a == 2:
+        continue
+    if a == 3:
+        break
+print(count)
+for item in [1, 2, 3, 4, 5]:
+    if item == 2:
+        continue
+    if item == 4:
+        break
+    print("item", item)
+print("last", item)
+xs2 = [1, 2]
+for item in xs2:
+    print(item)
+    if item == 1:
+        xs2.append(3)
+print("final", xs2)
+for pair in [[1, 2], [3, 4]]:
+    print(pair[0] + pair[1])
+''',
+        '60\n'
+        '4\n'
+        '[2, 3]\n'
+        'None\n'
+        '[0, 1, 4, 9, 16]\n'
+        '[]\n'
+        '5\n'
+        '6\n'
+        '7\n'
+        'a\n'
+        'é\n'
+        'done\n'
+        '2 global\n'
+        '16 9\n'
+        '1 1\n'
+        '1 3\n'
+        '2 1\n'
+        '2 3\n'
+        '3 1\n'
+        '3 3\n'
+        'after 3\n'
+        '36\n'
+        'item 1\n'
+        'item 3\n'
+        'last 4\n'
+        '1\n'
+        '2\n'
+        '3\n'
+        'final [1, 2, 3]\n'
+        '3\n'
+        '7\n'
+    ),
+}
+
+
+ERRORS = {
+    "index_positive_oob": ("before\n", r'''xs = [1, 2]
+print("before")
+print(xs[2])
+'''),
+    "index_negative_oob": ("", r'''xs = [1, 2]
+print(xs[-3])
+'''),
+    "string_index_oob": ("", r'''s = "ab"
+print(s[2])
+'''),
+    "tuple_index_oob": ("", r'''t = (1,)
+print(t[-2])
+'''),
+    "bad_index_type": ("", r'''xs = [1, 2]
+print(xs["a"])
+'''),
+    "tuple_index_assign": ("", r'''t = (1, 2)
+t[0] = 5
+print(t)
+'''),
+    "string_index_assign": ("", r'''s = "ab"
+s[0] = "x"
+print(s)
+'''),
+    "append_non_list": ("", r'''x = 5
+x.append(1)
+'''),
+    "append_wrong_arity": ("", r'''xs = []
+xs.append()
+'''),
+    "break_outside_loop": ("", r'''print("before")
+break
+'''),
+    "continue_outside_loop": ("", r'''print("before")
+continue
+'''),
 }
 
 
@@ -408,6 +678,28 @@ class XPythonRuntimeTests(unittest.TestCase):
 
     def test_for_range_loops_match_profile_expectations(self) -> None:
         self.assert_script("for_range.py")
+
+    def test_lists_tuples_indexing_and_repr_match_profile_expectations(self) -> None:
+        self.assert_script("containers.py")
+
+    def test_iteration_break_and_continue_match_profile_expectations(self) -> None:
+        self.assert_script("iter_control.py")
+
+    def test_container_and_loop_control_errors(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="x-python-errors-") as temporary:
+            folder = Path(temporary)
+            for name, (prefix, source) in ERRORS.items():
+                script = folder / f"{name}.py"
+                script.write_text(source, encoding="utf-8", newline="\n")
+                for label, run in (
+                    ("S0", self.run_s0(script)),
+                    ("Core interpreter", self.run_core_interpreter(script)),
+                    ("native", self.run_native(script)),
+                ):
+                    self.assertEqual(run.returncode, 1, f"{name} under {label}: rc={run.returncode} stdout={run.stdout!r}")
+                    self.assertEqual(run.stderr, "", f"{name} under {label}: stderr={run.stderr!r}")
+                    self.assertTrue(run.stdout.startswith(prefix), f"{name} under {label}: stdout={run.stdout!r}")
+                    self.assertIn("python: error:", run.stdout, f"{name} under {label}: stdout={run.stdout!r}")
 
     def test_profile_expectations_match_cpython_312_oracle_when_available(self) -> None:
         configured = os.environ.get("X_PYTHON312")
