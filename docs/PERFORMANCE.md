@@ -109,7 +109,7 @@ There is no Python interpreter in the native executables, so Python runtime over
 | `parser_tokens` | 590.1 | 16.2 | 573.9 |
 | `dot_i64` | 541.1 | 8.1 | 533.0 |
 
-Python-hosted execution of the benchmarks through `python -m bootstrap.s0` is checked for correctness only; it is not part of the native timing table. Python script runtime, dynamic-call overhead, Python operations and a real model pipeline are M4 work and are not measured here.
+Python-hosted execution of the benchmarks through `python -m bootstrap.s0` is checked for correctness only; it is not part of the native timing table. The partial M4 runtime in [python/run.x](../python/run.x) can execute the subset described in [Python runtime](PYTHON_RUNTIME.md), but it has not been benchmarked; Python script runtime, dynamic-call overhead, Python operations and a real model pipeline remain M4 work and are not measured here.
 
 ## Runtime results
 
@@ -212,7 +212,7 @@ The next candidates are inferring lengths for arrays built by push loops (which 
 
 ## Scope and caveats
 
-- **Not yet measured:** a contiguous `f64` dot product (X0 has no floating-point type yet; `dot_i64` is an `i64` substitute), a Python script with dynamic calls, a real model pipeline, NumPy/PyTorch library time, Python setup/call/conversion overhead, and tuned or unchecked C variants. The C here is clang `-O2` with the same checked semantics, not hand-tuned C. Blood was not compared because no working Blood compiler build and equivalent benchmark setup were established for this run.
+- **Not yet measured:** a contiguous `f64` dot product (X0 has no floating-point type yet; `dot_i64` is an `i64` substitute), a Python script with dynamic calls (the partial M4 runtime exists but is not benchmarked), a real model pipeline, NumPy/PyTorch library time, Python setup/call/conversion overhead, and tuned or unchecked C variants. The C here is clang `-O2` with the same checked semantics, not hand-tuned C. Blood was not compared because no working Blood compiler build and equivalent benchmark setup were established for this run.
 - **No supplied library:** none of these workloads calls a supplied library, so library time is zero and the X kernel accounts for the timed work.
 - **Layout and length facts:** `[i64]` arrays use contiguous unboxed elements whose 40-byte header offsets are shared by the LLVM emitter, runtime `_Static_assert`s and stack-allocated literals; only non-escaping literals are stack-allocated, while escaping literals and `push` growth use heap storage. Constant lengths are used only in functions whose call graph contains no `push`, foreign call or external/unknown call, and only for parameters whose every call site supplies the same constant; push-built arrays remain dynamic. Other arrays use boxed heap elements; C arrays are contiguous `int64_t` arrays. C's fixed local arrays also let clang eliminate bounds checks, which X's dynamic lengths cannot always do.
 - **Compile speed:** the round 17 self-hosted compiler takes 258 s for the three-stage ladder (versus 215 s in round 16 and 147 s in round 15); compile speed was not optimized, and the larger binary, new analysis and background host load are the main costs.
