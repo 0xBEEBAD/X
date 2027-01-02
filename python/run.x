@@ -2,8 +2,9 @@ import bigint
 
 // Python profile runtime: source -> lines -> AST -> evaluation.
 // Supported: ints (arbitrary precision), bool, str, None; print/len/str calls;
-// assignment, if/elif/else, while, pass; + - * // % **, unary + - not,
-// comparisons (including chains), and/or with short-circuit operand return.
+// assignment, if/elif/else, while, for-range, pass, top-level def/return;
+// + - * // % **, unary + - not, comparisons (including chains), and/or with
+// short-circuit operand return.
 
 record Line(indent: i64, code: str)
 
@@ -15,6 +16,8 @@ enum Expr {
     Name(str),
     Unary(str, Expr),
     Pow(Expr, Expr),
+    Binary(str, Expr, Expr),
+    Compare2(str, Expr, Expr),
     BinChain(Expr, [str], [Expr]),
     Compare(Expr, [str], [Expr]),
     BoolChain(str, Expr, [Expr]),
@@ -26,7 +29,10 @@ enum Stmt {
     Assign(str, Expr),
     ExprStmt(Expr),
     If(Expr, [Stmt], [Stmt]),
-    While(Expr, [Stmt])
+    While(Expr, [Stmt]),
+    Def(str, [str], [Stmt]),
+    Return(Expr),
+    For(str, Expr, [Stmt])
 }
 
 enum PyVal {
@@ -38,7 +44,17 @@ enum PyVal {
 
 record PyEnv(names: [str], vals: [PyVal])
 
-record State(env: PyEnv, bad: [i64], msg: [str])
+record PyFunction(name: str, params: [str], body: [Stmt])
+
+record State(
+    frames: [PyEnv],
+    depth: [i64],
+    funcs: [PyFunction],
+    bad: [i64],
+    msg: [str],
+    ret_flag: [i64],
+    ret_val: [PyVal]
+)
 
 record Scan(text: str, pos: [i64], bad: [i64], msg: [str])
 
@@ -301,6 +317,8 @@ fn parse_bool(scan: Scan, min_prec: i64) Expr {
         }
         if len(ops) == 0 {
             left = first
+        } else if len(ops) == 1 {
+            left = Expr.Compare2(ops[0], first, rights[0])
         } else {
             left = Expr.Compare(first, ops, rights)
         }
@@ -414,6 +432,15 @@ fn parse_add(scan: Scan) Expr {
     if len(ops) == 0 {
         return first
     }
+    if len(ops) <= 4 {
+        var built = first
+        var j = 0
+        while j < len(ops) {
+            built = Expr.Binary(ops[j], built, rest[j])
+            j = j + 1
+        }
+        return built
+    }
     return Expr.BinChain(first, ops, rest)
 }
 
@@ -461,6 +488,15 @@ fn parse_mul(scan: Scan) Expr {
     }
     if len(ops) == 0 {
         return first
+    }
+    if len(ops) <= 4 {
+        var built = first
+        var j = 0
+        while j < len(ops) {
+            built = Expr.Binary(ops[j], built, rest[j])
+            j = j + 1
+        }
+        return built
     }
     return Expr.BinChain(first, ops, rest)
 }
@@ -809,6 +845,14 @@ fn parse_simple(code: str, bad: [i64], msg: [str]) Stmt {
     if code == "pass" {
         return Stmt.Pass
     }
+    if starts_keyword(code, "return") {
+        let rest = trim_text(substring(code, 6, len(code)))
+        if rest == "" {
+            return Stmt.Return(Expr.NoneLit)
+        }
+        let value = parse_expr(rest, bad, msg)
+        return Stmt.Return(value)
+    }
     if is_ident_start(char_at(code, 0)) {
         let name_end = scan_ident_end(code, 0)
         let name = substring(code, 0, name_end)
@@ -986,6 +1030,175 @@ fn parse_while(lines: [Line], pos: [i64], bad: [i64], msg: [str], indent: i64) S
     return Stmt.While(cond, body)
 }
 
+fn parse_def(lines: [Line], pos: [i64], bad: [i64], msg: [str], indent: i64) Stmt {
+    let code = lines[pos[0]].code
+    let colon = find_header_colon(code, 3)
+    if colon < 0 {
+        bad[0] = 1
+        msg[0] = "expected ':' in def statement"
+        return Stmt.Pass
+    }
+    let between = trim_text(substring(code, 3, colon))
+    if len(between) == 0 {
+        bad[0] = 1
+        msg[0] = "expected function name after def"
+        return Stmt.Pass
+    }
+    if not is_ident_start(char_at(between, 0)) {
+        bad[0] = 1
+        msg[0] = "expected function name after def"
+        return Stmt.Pass
+    }
+    let name_end = scan_ident_end(between, 0)
+    let fname = substring(between, 0, name_end)
+    var i = name_end
+    while i < len(between) and is_space(char_at(between, i)) {
+        i = i + 1
+    }
+    if i >= len(between) {
+        bad[0] = 1
+        msg[0] = "expected '(' after function name"
+        return Stmt.Pass
+    }
+    if char_at(between, i) != "(" {
+        bad[0] = 1
+        msg[0] = "expected '(' after function name"
+        return Stmt.Pass
+    }
+    i = i + 1
+    let params: [str] = []
+    var more = true
+    while more and bad[0] == 0 {
+        while i < len(between) and is_space(char_at(between, i)) {
+            i = i + 1
+        }
+        if i >= len(between) {
+            bad[0] = 1
+            msg[0] = "expected ')' in def parameter list"
+            more = false
+        } else if char_at(between, i) == ")" {
+            i = i + 1
+            more = false
+        } else if is_ident_start(char_at(between, i)) {
+            let e = scan_ident_end(between, i)
+            push(params, substring(between, i, e))
+            i = e
+            while i < len(between) and is_space(char_at(between, i)) {
+                i = i + 1
+            }
+            if i < len(between) {
+                if char_at(between, i) == "," {
+                    i = i + 1
+                } else if char_at(between, i) == ")" {
+                    i = i + 1
+                    more = false
+                } else {
+                    bad[0] = 1
+                    msg[0] = "expected ',' or ')' in def parameter list"
+                    more = false
+                }
+            }
+        } else {
+            bad[0] = 1
+            msg[0] = "expected parameter name in def"
+            more = false
+        }
+    }
+    if bad[0] != 0 {
+        return Stmt.Pass
+    }
+    while i < len(between) and is_space(char_at(between, i)) {
+        i = i + 1
+    }
+    if i < len(between) {
+        bad[0] = 1
+        msg[0] = "unexpected text in def header"
+        return Stmt.Pass
+    }
+    let rest = trim_text(substring(code, colon + 1, len(code)))
+    pos[0] = pos[0] + 1
+    var body: [Stmt] = []
+    if rest != "" {
+        body = parse_simple_line(rest, bad, msg)
+    } else {
+        body = parse_indented_body(lines, pos, bad, msg, indent)
+    }
+    if bad[0] != 0 {
+        return Stmt.Pass
+    }
+    return Stmt.Def(fname, params, body)
+}
+
+fn parse_for(lines: [Line], pos: [i64], bad: [i64], msg: [str], indent: i64) Stmt {
+    let code = lines[pos[0]].code
+    let colon = find_header_colon(code, 3)
+    if colon < 0 {
+        bad[0] = 1
+        msg[0] = "expected ':' in for statement"
+        return Stmt.Pass
+    }
+    let between = trim_text(substring(code, 3, colon))
+    if len(between) == 0 {
+        bad[0] = 1
+        msg[0] = "expected loop variable after for"
+        return Stmt.Pass
+    }
+    if not is_ident_start(char_at(between, 0)) {
+        bad[0] = 1
+        msg[0] = "expected loop variable after for"
+        return Stmt.Pass
+    }
+    let name_end = scan_ident_end(between, 0)
+    let varname = substring(between, 0, name_end)
+    var i = name_end
+    while i < len(between) and is_space(char_at(between, i)) {
+        i = i + 1
+    }
+    if i + 2 > len(between) {
+        bad[0] = 1
+        msg[0] = "expected 'in' in for statement"
+        return Stmt.Pass
+    }
+    if substring(between, i, i + 2) != "in" {
+        bad[0] = 1
+        msg[0] = "expected 'in' in for statement"
+        return Stmt.Pass
+    }
+    if i + 2 < len(between) {
+        if is_ident_char(char_at(between, i + 2)) {
+            bad[0] = 1
+            msg[0] = "expected 'in' in for statement"
+            return Stmt.Pass
+        }
+    }
+    i = i + 2
+    while i < len(between) and is_space(char_at(between, i)) {
+        i = i + 1
+    }
+    let header_text = trim_text(substring(between, i, len(between)))
+    if header_text == "" {
+        bad[0] = 1
+        msg[0] = "expected range(...) after 'in'"
+        return Stmt.Pass
+    }
+    let header = parse_expr(header_text, bad, msg)
+    if bad[0] != 0 {
+        return Stmt.Pass
+    }
+    let rest = trim_text(substring(code, colon + 1, len(code)))
+    pos[0] = pos[0] + 1
+    var body: [Stmt] = []
+    if rest != "" {
+        body = parse_simple_line(rest, bad, msg)
+    } else {
+        body = parse_indented_body(lines, pos, bad, msg, indent)
+    }
+    if bad[0] != 0 {
+        return Stmt.Pass
+    }
+    return Stmt.For(varname, header, body)
+}
+
 fn parse_stmt(lines: [Line], pos: [i64], bad: [i64], msg: [str], indent: i64) [Stmt] {
     let code = lines[pos[0]].code
     let out: [Stmt] = []
@@ -995,6 +1208,14 @@ fn parse_stmt(lines: [Line], pos: [i64], bad: [i64], msg: [str], indent: i64) [S
     }
     if starts_keyword(code, "while") {
         push(out, parse_while(lines, pos, bad, msg, indent))
+        return out
+    }
+    if starts_keyword(code, "def") {
+        push(out, parse_def(lines, pos, bad, msg, indent))
+        return out
+    }
+    if starts_keyword(code, "for") {
+        push(out, parse_for(lines, pos, bad, msg, indent))
         return out
     }
     if starts_keyword(code, "elif") or starts_keyword(code, "else") {
@@ -1197,13 +1418,25 @@ fn compare_values(state: State, a: PyVal, b: PyVal, op: str) bool {
 // ---------- evaluation ----------
 
 fn eval_name(state: State, name: str) PyVal {
-    let env = state.env
+    let frames = state.frames
+    let top = state.depth[0]
+    let env = frames[top]
     var i = 0
     while i < len(env.names) {
         if env.names[i] == name {
             return env.vals[i]
         }
         i = i + 1
+    }
+    if top > 0 {
+        let globals = frames[0]
+        var g = 0
+        while g < len(globals.names) {
+            if globals.names[g] == name {
+                return globals.vals[g]
+            }
+            g = g + 1
+        }
     }
     state.bad[0] = 1
     state.msg[0] = "name '" + name + "' is not defined"
@@ -1440,6 +1673,18 @@ fn print_values(values: [PyVal]) void {
     print(out)
 }
 
+fn find_function(state: State, name: str) i64 {
+    var i = len(state.funcs) - 1
+    while i >= 0 {
+        let candidate = state.funcs[i]
+        if candidate.name == name {
+            return i
+        }
+        i = i - 1
+    }
+    return -1
+}
+
 fn eval_call(state: State, name: str, args: [Expr]) PyVal {
     if name == "print" {
         let values: [PyVal] = []
@@ -1485,9 +1730,60 @@ fn eval_call(state: State, name: str, args: [Expr]) PyVal {
         }
         return PyVal.PyStr(value_text(v))
     }
-    state.bad[0] = 1
-    state.msg[0] = "unsupported function '" + name + "'"
-    return PyVal.PyNone
+    let values: [PyVal] = []
+    var i = 0
+    while i < len(args) and state.bad[0] == 0 {
+        let v = eval_expr(state, args[i])
+        if state.bad[0] == 0 {
+            push(values, v)
+        }
+        i = i + 1
+    }
+    if state.bad[0] != 0 {
+        return PyVal.PyNone
+    }
+    let index = find_function(state, name)
+    if index < 0 {
+        state.bad[0] = 1
+        state.msg[0] = "unsupported function '" + name + "'"
+        return PyVal.PyNone
+    }
+    let callee = state.funcs[index]
+    if len(values) != len(callee.params) {
+        state.bad[0] = 1
+        state.msg[0] = callee.name + "() takes " + int_to_str(len(callee.params))
+            + " positional arguments but " + int_to_str(len(values)) + " were given"
+        return PyVal.PyNone
+    }
+    let local_names: [str] = []
+    let local_vals: [PyVal] = []
+    var k = 0
+    while k < len(callee.params) {
+        push(local_names, callee.params[k])
+        push(local_vals, values[k])
+        k = k + 1
+    }
+    let frame = PyEnv(names: local_names, vals: local_vals)
+    let frames = state.frames
+    let new_depth = state.depth[0] + 1
+    state.depth[0] = new_depth
+    if new_depth < len(frames) {
+        frames[new_depth] = frame
+    } else {
+        push(frames, frame)
+    }
+    let saved_flag = state.ret_flag[0]
+    let saved_val = state.ret_val[0]
+    state.ret_flag[0] = 0
+    let ignored = run_block(state, callee.body)
+    var result = PyVal.PyNone
+    if state.ret_flag[0] == 1 {
+        result = state.ret_val[0]
+    }
+    state.ret_flag[0] = saved_flag
+    state.ret_val[0] = saved_val
+    state.depth[0] = new_depth - 1
+    return result
 }
 
 fn eval_expr(state: State, e: Expr) PyVal {
@@ -1502,6 +1798,8 @@ fn eval_expr(state: State, e: Expr) PyVal {
         Expr.Name(name) => eval_name(state, name),
         Expr.Unary(op, operand) => eval_unary(state, op, operand),
         Expr.Pow(base, exponent) => eval_pow(state, base, exponent),
+        Expr.Binary(op, left, right) => apply_binop(state, op, eval_expr(state, left), eval_expr(state, right)),
+        Expr.Compare2(op, left, right) => PyVal.PyBool(compare_values(state, eval_expr(state, left), eval_expr(state, right), op)),
         Expr.BinChain(first, ops, rest) => eval_binchain(state, first, ops, rest),
         Expr.Compare(left, ops, rights) => eval_compare(state, left, ops, rights),
         Expr.BoolChain(op, first, rest) => eval_boolchain(state, op, first, rest),
@@ -1524,63 +1822,168 @@ fn env_set(env: PyEnv, name: str, value: PyVal) void {
     push(env.vals, value)
 }
 
-fn exec_assign(state: State, name: str, value: Expr) i64 {
-    let v = eval_expr(state, value)
-    if state.bad[0] == 0 {
-        env_set(state.env, name, v)
-    }
-    return 0
+fn assign_name(state: State, name: str, value: PyVal) void {
+    let frames = state.frames
+    env_set(frames[state.depth[0]], name, value)
 }
 
-fn exec_expr_stmt(state: State, expr: Expr) i64 {
-    let ignored = eval_expr(state, expr)
-    return 0
+fn finish_assign(state: State, name: str, value: PyVal) PyVal {
+    assign_name(state, name, value)
+    return PyVal.PyNone
 }
 
-fn exec_block(state: State, stmts: [Stmt]) i64 {
+fn finish_return(state: State, value: PyVal) PyVal {
+    state.ret_val[0] = value
+    state.ret_flag[0] = 1
+    return PyVal.PyNone
+}
+
+fn run_block(state: State, stmts: [Stmt]) PyVal {
+    var last = PyVal.PyNone
     var i = 0
-    while i < len(stmts) and state.bad[0] == 0 {
-        exec_stmt(state, stmts[i])
+    while i < len(stmts) and state.bad[0] == 0 and state.ret_flag[0] == 0 {
+        last = match stmts[i] {
+            Stmt.Pass => PyVal.PyNone,
+            Stmt.Assign(name, value) => finish_assign(state, name, eval_expr(state, value)),
+            Stmt.ExprStmt(expr) => eval_expr(state, expr),
+            Stmt.If(cond, body, orelse) => exec_if(state, cond, body, orelse),
+            Stmt.While(cond, body) => exec_while(state, cond, body),
+            Stmt.Def(name, params, body) => exec_def(state, name, params, body),
+            Stmt.Return(expr) => finish_return(state, eval_expr(state, expr)),
+            Stmt.For(name, header, body) => exec_for(state, name, header, body)
+        }
         i = i + 1
     }
-    return 0
+    return last
 }
 
-fn exec_if(state: State, cond: Expr, body: [Stmt], orelse: [Stmt]) i64 {
+fn exec_def(state: State, name: str, params: [str], body: [Stmt]) PyVal {
+    push(state.funcs, PyFunction(name: name, params: params, body: body))
+    return PyVal.PyNone
+}
+
+fn exec_if(state: State, cond: Expr, body: [Stmt], orelse: [Stmt]) PyVal {
     let c = eval_expr(state, cond)
     if state.bad[0] != 0 {
-        return 0
+        return PyVal.PyNone
     }
     if is_truthy(c) {
-        return exec_block(state, body)
+        let ignored = run_block(state, body)
+        return PyVal.PyNone
     }
-    return exec_block(state, orelse)
+    let ignored_else = run_block(state, orelse)
+    return PyVal.PyNone
 }
 
-fn exec_while(state: State, cond: Expr, body: [Stmt]) i64 {
+fn exec_while(state: State, cond: Expr, body: [Stmt]) PyVal {
     var looping = true
-    while looping and state.bad[0] == 0 {
+    while looping and state.bad[0] == 0 and state.ret_flag[0] == 0 {
         let c = eval_expr(state, cond)
         if state.bad[0] != 0 {
-            return 0
+            return PyVal.PyNone
         }
         if is_truthy(c) {
-            let ignored = exec_block(state, body)
+            let ignored = run_block(state, body)
         } else {
             looping = false
         }
     }
-    return 0
+    return PyVal.PyNone
 }
 
-fn exec_stmt(state: State, stmt: Stmt) i64 {
-    return match stmt {
-        Stmt.Pass => 0,
-        Stmt.Assign(name, value) => exec_assign(state, name, value),
-        Stmt.ExprStmt(expr) => exec_expr_stmt(state, expr),
-        Stmt.If(cond, body, orelse) => exec_if(state, cond, body, orelse),
-        Stmt.While(cond, body) => exec_while(state, cond, body)
+fn range_args_named(state: State, name: str, args: [Expr]) [Expr] {
+    if name != "range" {
+        state.bad[0] = 1
+        state.msg[0] = "for loop expects range(...)"
     }
+    return args
+}
+
+fn range_args_bad(state: State) [Expr] {
+    state.bad[0] = 1
+    state.msg[0] = "for loop expects range(...)"
+    let empty: [Expr] = []
+    return empty
+}
+
+fn for_header_args(state: State, header: Expr) [Expr] {
+    return match header {
+        Expr.Call(name, args) => range_args_named(state, name, args),
+        _ => range_args_bad(state)
+    }
+}
+
+fn exec_for(state: State, name: str, header: Expr, body: [Stmt]) PyVal {
+    let args = for_header_args(state, header)
+    if state.bad[0] != 0 {
+        return PyVal.PyNone
+    }
+    let n = len(args)
+    if n < 1 or n > 3 {
+        state.bad[0] = 1
+        state.msg[0] = "range() takes 1 to 3 arguments"
+        return PyVal.PyNone
+    }
+    let vals: [PyVal] = []
+    var i = 0
+    while i < n and state.bad[0] == 0 {
+        let v = eval_expr(state, args[i])
+        if state.bad[0] == 0 {
+            push(vals, v)
+        }
+        i = i + 1
+    }
+    if state.bad[0] != 0 {
+        return PyVal.PyNone
+    }
+    var k = 0
+    while k < n {
+        if not is_numeric(vals[k]) {
+            state.bad[0] = 1
+            state.msg[0] = "range() arguments must be integers"
+            return PyVal.PyNone
+        }
+        k = k + 1
+    }
+    var start = big_zero()
+    var stop = big_zero()
+    var step = big_from_i64(1)
+    if n == 1 {
+        stop = value_big(vals[0])
+    } else if n == 2 {
+        start = value_big(vals[0])
+        stop = value_big(vals[1])
+    } else {
+        start = value_big(vals[0])
+        stop = value_big(vals[1])
+        step = value_big(vals[2])
+    }
+    if big_is_zero(step) {
+        state.bad[0] = 1
+        state.msg[0] = "range() arg 3 must not be zero"
+        return PyVal.PyNone
+    }
+    let forward = big_cmp(step, big_zero()) > 0
+    var current = start
+    var looping = true
+    while looping and state.bad[0] == 0 and state.ret_flag[0] == 0 {
+        var go = false
+        if forward {
+            go = big_cmp(current, stop) < 0
+        } else {
+            go = big_cmp(current, stop) > 0
+        }
+        if go {
+            assign_name(state, name, PyVal.PyInt(current))
+            let ignored = run_block(state, body)
+            if state.bad[0] == 0 and state.ret_flag[0] == 0 {
+                current = big_add(current, step)
+            }
+        } else {
+            looping = false
+        }
+    }
+    return PyVal.PyNone
 }
 
 fn main() i64 {
@@ -1609,11 +2012,20 @@ fn main() i64 {
     }
     let names: [str] = []
     let vals: [PyVal] = []
-    let env = PyEnv(names: names, vals: vals)
-    let state = State(env: env, bad: [0], msg: [""])
-    exec_block(state, program)
+    let globals = PyEnv(names: names, vals: vals)
+    let frames: [PyEnv] = []
+    push(frames, globals)
+    let funcs: [PyFunction] = []
+    let rets: [PyVal] = [PyVal.PyNone]
+    let state = State(frames: frames, depth: [0], funcs: funcs, bad: [0], msg: [""],
+                      ret_flag: [0], ret_val: rets)
+    let ignored = run_block(state, program)
     if state.bad[0] != 0 {
         print("python: error: " + state.msg[0])
+        return 1
+    }
+    if state.ret_flag[0] != 0 {
+        print("python: error: 'return' outside function")
         return 1
     }
     return 0

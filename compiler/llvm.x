@@ -872,6 +872,875 @@ fn call_arg_length(caller: CoreFunction, caller_index: i64, slot: i64,
     return slot_lengths[slot_base[caller_index] + slot]
 }
 
+record ConstantResolution(known: bool, value: i64)
+
+record SlotWriteInfo(count: i64, block: i64, index: i64)
+
+record BranchInfo(is_branch: bool, condition: i64, yes: i64, no: i64)
+
+// kind: 1 = iv < limit, 2 = iv <= limit, 3 = iv != limit, 4 = iv == limit.
+// Only positive steps with non-negative initial values are recognised.
+record HeaderComparison(found: bool, iv: i64, kind: i64, limit: i64)
+
+record StepInfo(found: bool, step: i64)
+
+record LoopShape(found: bool, header: i64, preheader: i64, body: i64,
+                 exit_block: i64, iv: i64, init: i64, step: i64, trips: i64)
+
+record PushLengthSummary(slots: [i64], lengths: [i64])
+
+fn llvm_noop() void {
+}
+
+fn target_hits(label: i64, target: i64) i64 {
+    if label == target {
+        return 1
+    }
+    return 0
+}
+
+fn terminator_incoming_edges(term: CoreTerminator, target: i64) i64 {
+    return match term {
+        CoreTerminator.Jump(label) => target_hits(label, target),
+        CoreTerminator.Branch(condition, yes, no) =>
+            target_hits(yes, target) + target_hits(no, target),
+        _ => 0
+    }
+}
+
+fn terminator_jump_hits(term: CoreTerminator, target: i64) i64 {
+    return match term {
+        CoreTerminator.Jump(label) => target_hits(label, target),
+        _ => 0
+    }
+}
+
+fn branch_info(term: CoreTerminator) BranchInfo {
+    return match term {
+        CoreTerminator.Branch(condition, yes, no) =>
+            BranchInfo(is_branch: true, condition: condition, yes: yes, no: no),
+        _ => BranchInfo(is_branch: false, condition: -1, yes: -1, no: -1)
+    }
+}
+
+fn jump_target(term: CoreTerminator) i64 {
+    return match term {
+        CoreTerminator.Jump(label) => label,
+        _ => -1
+    }
+}
+
+fn block_pred_count(func: CoreFunction, target: i64) i64 {
+    var count = 0
+    var i = 0
+    while i < len(func.blocks) {
+        count = count + terminator_incoming_edges(func.blocks[i].terminator, target)
+        i = i + 1
+    }
+    return count
+}
+
+fn unique_jump_predecessor(func: CoreFunction, target: i64, excluded: i64) i64 {
+    var found = -1
+    var count = 0
+    var i = 0
+    while i < len(func.blocks) {
+        let hits = terminator_jump_hits(func.blocks[i].terminator, target)
+        if hits > 0 and i != excluded {
+            count = count + hits
+            found = i
+        }
+        i = i + 1
+    }
+    if count == 1 {
+        return found
+    }
+    return -1
+}
+
+fn push_two_successors(yes: i64, no: i64, work: [i64]) void {
+    push(work, yes)
+    push(work, no)
+}
+
+fn push_terminator_successors(term: CoreTerminator, work: [i64]) void {
+    match term {
+        CoreTerminator.Jump(label) => push(work, label),
+        CoreTerminator.Branch(condition, yes, no) => push_two_successors(yes, no, work),
+        _ => llvm_noop()
+    }
+}
+
+// True when target is reachable from the entry block (block 0) without
+// passing through avoid. When avoid is -1, this is plain reachability.
+fn block_reachable_avoiding(func: CoreFunction, target: i64, avoid: i64) bool {
+    if target < 0 or target >= len(func.blocks) {
+        return false
+    }
+    if target == avoid {
+        return false
+    }
+    if len(func.blocks) == 0 {
+        return false
+    }
+    let seen = stack_zero_flags(len(func.blocks))
+    var work: [i64] = []
+    push(work, 0)
+    var head = 0
+    while head < len(work) {
+        let label = work[head]
+        head = head + 1
+        if label >= 0 and label < len(func.blocks) and label != avoid and seen[label] == 0 {
+            seen[label] = 1
+            if label == target {
+                return true
+            }
+            push_terminator_successors(func.blocks[label].terminator, work)
+        }
+    }
+    return false
+}
+
+// A block dominates itself and every reachable block that cannot be reached
+// from entry without passing through it. Unreachable targets return false.
+fn block_dominates(func: CoreFunction, dominator: i64, target: i64) bool {
+    if dominator < 0 or target < 0 or dominator >= len(func.blocks)
+        or target >= len(func.blocks) {
+        return false
+    }
+    if dominator == target {
+        return true
+    }
+    if not block_reachable_avoiding(func, target, -1) {
+        return false
+    }
+    return not block_reachable_avoiding(func, target, dominator)
+}
+
+fn last_write_index_before(block: CoreBlock, slot: i64, before: i64) i64 {
+    var limit = before
+    if limit > len(block.instructions) {
+        limit = len(block.instructions)
+    }
+    if limit < 0 {
+        limit = 0
+    }
+    var found = -1
+    var i = 0
+    while i < limit {
+        if block.instructions[i].dest == slot {
+            found = i
+        }
+        i = i + 1
+    }
+    return found
+}
+
+fn last_write_index_in_block(block: CoreBlock, slot: i64) i64 {
+    return last_write_index_before(block, slot, len(block.instructions))
+}
+
+fn block_write_count(block: CoreBlock, slot: i64) i64 {
+    var count = 0
+    var i = 0
+    while i < len(block.instructions) {
+        if block.instructions[i].dest == slot {
+            count = count + 1
+        }
+        i = i + 1
+    }
+    return count
+}
+
+fn slot_write_info(func: CoreFunction, slot: i64) SlotWriteInfo {
+    var count = 0
+    var write_block = -1
+    var write_index = -1
+    var bi = 0
+    while bi < len(func.blocks) {
+        let block = func.blocks[bi]
+        var ii = 0
+        while ii < len(block.instructions) {
+            if block.instructions[ii].dest == slot {
+                count = count + 1
+                write_block = bi
+                write_index = ii
+            }
+            ii = ii + 1
+        }
+        bi = bi + 1
+    }
+    return SlotWriteInfo(count: count, block: write_block, index: write_index)
+}
+
+// Resolve a slot to an i64 constant as of the instruction position
+// (block_index, instr_index). Only ConstInt and Copy chains are recognised.
+// A definition earlier in the same block is local; otherwise the slot must
+// have exactly one write in the function and that block must dominate the use.
+fn resolve_slot_constant(func: CoreFunction, block_index: i64, instr_index: i64,
+                         slot: i64, depth: i64) ConstantResolution {
+    if depth <= 0 or block_index < 0 or block_index >= len(func.blocks) {
+        return ConstantResolution(known: false, value: 0)
+    }
+    let block = func.blocks[block_index]
+    let pos = last_write_index_before(block, slot, instr_index)
+    if pos >= 0 {
+        let op = block.instructions[pos].op
+        return match op {
+            CoreOp.ConstInt(value) => ConstantResolution(known: true, value: value),
+            CoreOp.Copy(source) =>
+                resolve_slot_constant(func, block_index, pos, source, depth - 1),
+            _ => ConstantResolution(known: false, value: 0)
+        }
+    }
+    let info = slot_write_info(func, slot)
+    if info.count != 1 or info.block < 0 {
+        return ConstantResolution(known: false, value: 0)
+    }
+    if info.block == block_index and info.index >= instr_index {
+        return ConstantResolution(known: false, value: 0)
+    }
+    if not block_dominates(func, info.block, block_index) {
+        return ConstantResolution(known: false, value: 0)
+    }
+    let op = func.blocks[info.block].instructions[info.index].op
+    return match op {
+        CoreOp.ConstInt(value) => ConstantResolution(known: true, value: value),
+        CoreOp.Copy(source) =>
+            resolve_slot_constant(func, info.block, info.index, source, depth - 1),
+        _ => ConstantResolution(known: false, value: 0)
+    }
+}
+
+fn array_new_count(element: CoreType, items: [i64]) ConstantResolution {
+    if c_type_is_int(element) {
+        return ConstantResolution(known: true, value: len(items))
+    }
+    return ConstantResolution(known: false, value: 0)
+}
+
+fn slot_read_uses(func: CoreFunction, slot: i64) i64 {
+    var count = 0
+    var bi = 0
+    while bi < len(func.blocks) {
+        let block = func.blocks[bi]
+        var ii = 0
+        while ii < len(block.instructions) {
+            if stack_op_reads_slot(block.instructions[ii].op, slot) {
+                count = count + 1
+            }
+            ii = ii + 1
+        }
+        if stack_terminator_uses_slot(block.terminator, slot) {
+            count = count + 1
+        }
+        bi = bi + 1
+    }
+    return count
+}
+
+// Resolve the ArrayNew that directly defines slot before instr_index in the
+// same preheader block. Copy chains are not followed here: the initializer
+// must be a fresh ArrayNew, not a copy of another variable holding the array.
+fn direct_array_new_count_before(func: CoreFunction, block_index: i64,
+                                 instr_index: i64, slot: i64) ConstantResolution {
+    if block_index < 0 or block_index >= len(func.blocks) {
+        return ConstantResolution(known: false, value: 0)
+    }
+    let block = func.blocks[block_index]
+    let pos = last_write_index_before(block, slot, instr_index)
+    if pos < 0 {
+        return ConstantResolution(known: false, value: 0)
+    }
+    let op = block.instructions[pos].op
+    return match op {
+        CoreOp.ArrayNew(element, items) => array_new_count(element, items),
+        _ => ConstantResolution(known: false, value: 0)
+    }
+}
+
+// The binding slot must receive the fresh array directly from its ArrayNew
+// temporary, and that temporary must have no other use so no alias of the
+// tracked slot can exist before or after the loop.
+fn copy_initializer_count(func: CoreFunction, block_index: i64, instr_index: i64,
+                          source: i64) ConstantResolution {
+    if slot_read_uses(func, source) != 1 {
+        return ConstantResolution(known: false, value: 0)
+    }
+    return direct_array_new_count_before(func, block_index, instr_index, source)
+}
+
+fn write_array_new_count(func: CoreFunction, block_index: i64, instr_index: i64,
+                         slot: i64) ConstantResolution {
+    if block_index < 0 or block_index >= len(func.blocks) {
+        return ConstantResolution(known: false, value: 0)
+    }
+    let block = func.blocks[block_index]
+    if instr_index < 0 or instr_index >= len(block.instructions) {
+        return ConstantResolution(known: false, value: 0)
+    }
+    let instr = block.instructions[instr_index]
+    if instr.dest != slot {
+        return ConstantResolution(known: false, value: 0)
+    }
+    return match instr.op {
+        CoreOp.ArrayNew(element, items) => array_new_count(element, items),
+        CoreOp.Copy(source) =>
+            copy_initializer_count(func, block_index, instr_index, source),
+        _ => ConstantResolution(known: false, value: 0)
+    }
+}
+
+fn ordered_comparison(func: CoreFunction, block_index: i64, instr_index: i64,
+                      left: i64, right: i64, kind: i64) HeaderComparison {
+    let left_const = resolve_slot_constant(func, block_index, instr_index, left, 8)
+    let right_const = resolve_slot_constant(func, block_index, instr_index, right, 8)
+    if not left_const.known and right_const.known {
+        return HeaderComparison(found: true, iv: left, kind: kind, limit: right_const.value)
+    }
+    return HeaderComparison(found: false, iv: -1, kind: 0, limit: 0)
+}
+
+// For `const > iv` and `const >= iv`, which are equivalent to `iv < const`
+// and `iv <= const` with the induction variable on the right.
+fn reversed_comparison(func: CoreFunction, block_index: i64, instr_index: i64,
+                       left: i64, right: i64, kind: i64) HeaderComparison {
+    let left_const = resolve_slot_constant(func, block_index, instr_index, left, 8)
+    let right_const = resolve_slot_constant(func, block_index, instr_index, right, 8)
+    if left_const.known and not right_const.known {
+        return HeaderComparison(found: true, iv: right, kind: kind, limit: left_const.value)
+    }
+    return HeaderComparison(found: false, iv: -1, kind: 0, limit: 0)
+}
+
+fn symmetric_comparison(func: CoreFunction, block_index: i64, instr_index: i64,
+                        left: i64, right: i64, kind: i64) HeaderComparison {
+    let left_const = resolve_slot_constant(func, block_index, instr_index, left, 8)
+    let right_const = resolve_slot_constant(func, block_index, instr_index, right, 8)
+    if left_const.known and not right_const.known {
+        return HeaderComparison(found: true, iv: right, kind: kind, limit: left_const.value)
+    }
+    if right_const.known and not left_const.known {
+        return HeaderComparison(found: true, iv: left, kind: kind, limit: right_const.value)
+    }
+    return HeaderComparison(found: false, iv: -1, kind: 0, limit: 0)
+}
+
+fn comparison_at(func: CoreFunction, block_index: i64, instr_index: i64,
+                 op: CoreOp) HeaderComparison {
+    return match op {
+        CoreOp.LtInt(left, right) =>
+            ordered_comparison(func, block_index, instr_index, left, right, 1),
+        CoreOp.LeInt(left, right) =>
+            ordered_comparison(func, block_index, instr_index, left, right, 2),
+        CoreOp.GtInt(left, right) =>
+            reversed_comparison(func, block_index, instr_index, left, right, 1),
+        CoreOp.GeInt(left, right) =>
+            reversed_comparison(func, block_index, instr_index, left, right, 2),
+        CoreOp.Ne(left, right) =>
+            symmetric_comparison(func, block_index, instr_index, left, right, 3),
+        CoreOp.Eq(left, right) =>
+            symmetric_comparison(func, block_index, instr_index, left, right, 4),
+        _ => HeaderComparison(found: false, iv: -1, kind: 0, limit: 0)
+    }
+}
+
+fn resolve_header_comparison_before(func: CoreFunction, block_index: i64, before: i64,
+                                    slot: i64, depth: i64) HeaderComparison {
+    if depth <= 0 or block_index < 0 or block_index >= len(func.blocks) {
+        return HeaderComparison(found: false, iv: -1, kind: 0, limit: 0)
+    }
+    let block = func.blocks[block_index]
+    let pos = last_write_index_before(block, slot, before)
+    if pos < 0 {
+        return HeaderComparison(found: false, iv: -1, kind: 0, limit: 0)
+    }
+    let op = block.instructions[pos].op
+    return match op {
+        CoreOp.Copy(source) =>
+            resolve_header_comparison_before(func, block_index, pos, source, depth - 1),
+        _ => comparison_at(func, block_index, pos, op)
+    }
+}
+
+fn resolve_iv_init(func: CoreFunction, preheader_index: i64, iv: i64) ConstantResolution {
+    if preheader_index < 0 or preheader_index >= len(func.blocks) {
+        return ConstantResolution(known: false, value: 0)
+    }
+    let block = func.blocks[preheader_index]
+    let pos = last_write_index_in_block(block, iv)
+    if pos < 0 {
+        return ConstantResolution(known: false, value: 0)
+    }
+    let op = block.instructions[pos].op
+    return match op {
+        CoreOp.ConstInt(value) => ConstantResolution(known: true, value: value),
+        CoreOp.Copy(source) => resolve_slot_constant(func, preheader_index, pos, source, 8),
+        _ => ConstantResolution(known: false, value: 0)
+    }
+}
+
+fn step_from_add(func: CoreFunction, block_index: i64, instr_index: i64,
+                 left: i64, right: i64, iv: i64) StepInfo {
+    if left == iv and right != iv {
+        let step_const = resolve_slot_constant(func, block_index, instr_index, right, 8)
+        if step_const.known and step_const.value > 0 {
+            return StepInfo(found: true, step: step_const.value)
+        }
+    }
+    if right == iv and left != iv {
+        let step_const = resolve_slot_constant(func, block_index, instr_index, left, 8)
+        if step_const.known and step_const.value > 0 {
+            return StepInfo(found: true, step: step_const.value)
+        }
+    }
+    return StepInfo(found: false, step: 0)
+}
+
+fn resolve_add_step(func: CoreFunction, block_index: i64, before: i64, slot: i64,
+                    iv: i64, depth: i64) StepInfo {
+    if depth <= 0 or block_index < 0 or block_index >= len(func.blocks) {
+        return StepInfo(found: false, step: 0)
+    }
+    let block = func.blocks[block_index]
+    let pos = last_write_index_before(block, slot, before)
+    if pos < 0 {
+        return StepInfo(found: false, step: 0)
+    }
+    let op = block.instructions[pos].op
+    return match op {
+        CoreOp.Copy(source) => resolve_add_step(func, block_index, pos, source, iv, depth - 1),
+        CoreOp.AddInt(left, right) => step_from_add(func, block_index, pos, left, right, iv),
+        _ => StepInfo(found: false, step: 0)
+    }
+}
+
+// Require exactly one write to iv in the body, through Copy chains, from
+// `iv + positive_constant` (or `positive_constant + iv`).
+fn resolve_step(func: CoreFunction, body_index: i64, iv: i64) StepInfo {
+    if body_index < 0 or body_index >= len(func.blocks) {
+        return StepInfo(found: false, step: 0)
+    }
+    let block = func.blocks[body_index]
+    if block_write_count(block, iv) != 1 {
+        return StepInfo(found: false, step: 0)
+    }
+    let pos = last_write_index_in_block(block, iv)
+    if pos < 0 {
+        return StepInfo(found: false, step: 0)
+    }
+    let op = block.instructions[pos].op
+    return match op {
+        CoreOp.Copy(source) => resolve_add_step(func, body_index, pos, source, iv, 8),
+        CoreOp.AddInt(left, right) => step_from_add(func, body_index, pos, left, right, iv),
+        _ => StepInfo(found: false, step: 0)
+    }
+}
+
+fn counted_trips(kind: i64, init: i64, limit: i64, step: i64) ConstantResolution {
+    if init < 0 or limit < 0 or step <= 0 {
+        return ConstantResolution(known: false, value: 0)
+    }
+    let max_i64 = 9223372036854775807
+    if kind == 1 {
+        if init >= limit {
+            return ConstantResolution(known: true, value: 0)
+        }
+        let diff = limit - init
+        let quotient = diff / step
+        let remainder = diff % step
+        var trips = quotient
+        if remainder != 0 {
+            trips = trips + 1
+        }
+        return ConstantResolution(known: true, value: trips)
+    }
+    if kind == 2 {
+        if init > limit {
+            return ConstantResolution(known: true, value: 0)
+        }
+        let diff = limit - init
+        let quotient = diff / step
+        if quotient == max_i64 {
+            return ConstantResolution(known: false, value: 0)
+        }
+        return ConstantResolution(known: true, value: quotient + 1)
+    }
+    if kind == 3 {
+        if init == limit {
+            return ConstantResolution(known: true, value: 0)
+        }
+        if init > limit {
+            return ConstantResolution(known: false, value: 0)
+        }
+        let diff = limit - init
+        if diff % step != 0 {
+            return ConstantResolution(known: false, value: 0)
+        }
+        return ConstantResolution(known: true, value: diff / step)
+    }
+    if kind == 4 {
+        if init == limit {
+            return ConstantResolution(known: true, value: 1)
+        }
+        return ConstantResolution(known: true, value: 0)
+    }
+    return ConstantResolution(known: false, value: 0)
+}
+
+fn total_array_length(initial_count: i64, trips: i64, pushes: i64) ConstantResolution {
+    if initial_count < 0 or trips < 0 or pushes <= 0 {
+        return ConstantResolution(known: false, value: 0)
+    }
+    let max_i64 = 9223372036854775807
+    let room = max_i64 - initial_count
+    if trips > room / pushes {
+        return ConstantResolution(known: false, value: 0)
+    }
+    return ConstantResolution(known: true, value: initial_count + trips * pushes)
+}
+
+fn op_is_call_or_foreign(op: CoreOp) bool {
+    return match op {
+        CoreOp.CallUser(_, _) => true,
+        CoreOp.ForeignI64(_, _) => true,
+        _ => false
+    }
+}
+
+fn block_has_call(block: CoreBlock) bool {
+    var i = 0
+    while i < len(block.instructions) {
+        if op_is_call_or_foreign(block.instructions[i].op) {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+fn op_is_header_ok(op: CoreOp) bool {
+    return match op {
+        CoreOp.CallUser(_, _) => false,
+        CoreOp.ForeignI64(_, _) => false,
+        CoreOp.ArrayPush(_, _) => false,
+        CoreOp.ArraySet(_, _, _) => false,
+        _ => true
+    }
+}
+
+fn block_header_ok(block: CoreBlock) bool {
+    var i = 0
+    while i < len(block.instructions) {
+        if not op_is_header_ok(block.instructions[i].op) {
+            return false
+        }
+        i = i + 1
+    }
+    return true
+}
+
+// Recognise a counted loop with:
+//   preheader P (unique non-backedge predecessor) jumping to header H;
+//   header H branching on a constant-limit comparison to body B or exit E;
+//   single straight-line body B with only pure work, no calls, ending Jump(H);
+//   each of H, B and E reachable, and B and E having only H as predecessor.
+// The induction variable initial value and positive step are resolved to
+// constants, so the trip count is known; otherwise the loop is rejected.
+fn find_counted_push_loop(func: CoreFunction, header_index: i64) LoopShape {
+    let none = LoopShape(found: false, header: -1, preheader: -1, body: -1,
+                         exit_block: -1, iv: -1, init: 0, step: 0, trips: 0)
+    if header_index < 0 or header_index >= len(func.blocks) {
+        return none
+    }
+    let header = func.blocks[header_index]
+    let branch = branch_info(header.terminator)
+    if not branch.is_branch {
+        return none
+    }
+    let body_index = branch.yes
+    let exit_index = branch.no
+    if body_index < 0 or body_index >= len(func.blocks) {
+        return none
+    }
+    if exit_index < 0 or exit_index >= len(func.blocks) {
+        return none
+    }
+    if body_index == header_index or exit_index == header_index
+        or body_index == exit_index {
+        return none
+    }
+    // The entry block has an implicit incoming edge that block_pred_count does
+    // not count. Header, body and exit must therefore be distinct from block 0
+    // so the explicit predecessor counts and dominance checks are complete.
+    if header_index == 0 or body_index == 0 or exit_index == 0 {
+        return none
+    }
+    if jump_target(func.blocks[body_index].terminator) != header_index {
+        return none
+    }
+    if block_pred_count(func, header_index) != 2 {
+        return none
+    }
+    if block_pred_count(func, body_index) != 1 {
+        return none
+    }
+    if block_pred_count(func, exit_index) != 1 {
+        return none
+    }
+    let preheader_index = unique_jump_predecessor(func, header_index, body_index)
+    if preheader_index < 0 {
+        return none
+    }
+    if preheader_index == header_index or preheader_index == body_index
+        or preheader_index == exit_index {
+        return none
+    }
+    if jump_target(func.blocks[preheader_index].terminator) != header_index {
+        return none
+    }
+    if not block_reachable_avoiding(func, preheader_index, -1)
+        or not block_reachable_avoiding(func, header_index, -1)
+        or not block_reachable_avoiding(func, body_index, -1)
+        or not block_reachable_avoiding(func, exit_index, -1) {
+        return none
+    }
+    if block_has_call(header) or block_has_call(func.blocks[body_index]) {
+        return none
+    }
+    if not block_header_ok(header) {
+        return none
+    }
+    let comparison = resolve_header_comparison_before(
+        func, header_index, len(header.instructions), branch.condition, 8)
+    if not comparison.found {
+        return none
+    }
+    let iv = comparison.iv
+    if iv < 0 or iv >= len(func.slots) or not c_type_is_int(slot_type(func, iv)) {
+        return none
+    }
+    if block_write_count(header, iv) != 0 {
+        return none
+    }
+    let init = resolve_iv_init(func, preheader_index, iv)
+    if not init.known {
+        return none
+    }
+    let step = resolve_step(func, body_index, iv)
+    if not step.found {
+        return none
+    }
+    let trips = counted_trips(comparison.kind, init.value, comparison.limit, step.step)
+    if not trips.known {
+        return none
+    }
+    return LoopShape(found: true, header: header_index, preheader: preheader_index,
+                     body: body_index, exit_block: exit_index, iv: iv,
+                     init: init.value, step: step.step, trips: trips.value)
+}
+
+fn append_unique_slot(slots: [i64], slot: i64) void {
+    if not stack_slot_in_list(slots, slot) {
+        push(slots, slot)
+    }
+}
+
+fn body_pushed_slots(func: CoreFunction, body_index: i64) [i64] {
+    let slots: [i64] = []
+    if body_index < 0 or body_index >= len(func.blocks) {
+        return slots
+    }
+    let block = func.blocks[body_index]
+    var i = 0
+    while i < len(block.instructions) {
+        match block.instructions[i].op {
+            CoreOp.ArrayPush(array, value) => append_unique_slot(slots, array),
+            _ => llvm_noop()
+        }
+        i = i + 1
+    }
+    return slots
+}
+
+fn array_push_uses_slot(op: CoreOp, slot: i64) bool {
+    return match op {
+        CoreOp.ArrayPush(array, value) => array == slot and value != slot,
+        _ => false
+    }
+}
+
+// Post-loop uses that only read the array pointer/length or mutate an element
+// (never the length, never creating an alias that could later be pushed).
+fn post_loop_op_allowed(op: CoreOp, slot: i64) bool {
+    return match op {
+        CoreOp.Len(source) => source == slot,
+        CoreOp.ArrayIndex(array, index) => array == slot and index != slot,
+        CoreOp.CheckIndex(array, index) => array == slot and index != slot,
+        CoreOp.ArraySet(array, index, value) =>
+            array == slot and index != slot and value != slot,
+        CoreOp.Print(value) => value == slot,
+        CoreOp.Eq(left, right) => left == slot or right == slot,
+        CoreOp.Ne(left, right) => left == slot or right == slot,
+        _ => false
+    }
+}
+
+// Count the pushes to slot in the loop body, rejecting the fact unless every
+// other use of slot is either the unique preheader initialisation or a
+// post-loop read dominated by the exit block. Returns -1 when unsafe.
+fn slot_loop_push_count(func: CoreFunction, shape: LoopShape, slot: i64) i64 {
+    var pushes = 0
+    var safe = true
+    var bi = 0
+    while bi < len(func.blocks) and safe {
+        let block = func.blocks[bi]
+        var ii = 0
+        while ii < len(block.instructions) and safe {
+            let instr = block.instructions[ii]
+            let reads = stack_op_reads_slot(instr.op, slot)
+            let writes = instr.dest == slot
+            if bi == shape.preheader {
+                if reads or writes {
+                    if not writes or reads {
+                        safe = false
+                    }
+                }
+            } else if bi == shape.header {
+                if reads or writes {
+                    safe = false
+                }
+            } else if bi == shape.body {
+                if writes {
+                    safe = false
+                }
+                if reads {
+                    if array_push_uses_slot(instr.op, slot) {
+                        pushes = pushes + 1
+                    } else {
+                        safe = false
+                    }
+                }
+            } else {
+                if writes {
+                    safe = false
+                }
+                if reads {
+                    if not block_dominates(func, shape.exit_block, bi)
+                        or not post_loop_op_allowed(instr.op, slot) {
+                        safe = false
+                    }
+                }
+            }
+            ii = ii + 1
+        }
+        if safe and stack_terminator_uses_slot(block.terminator, slot) {
+            if bi == shape.preheader or bi == shape.header or bi == shape.body
+                or not block_dominates(func, shape.exit_block, bi) {
+                safe = false
+            }
+        }
+        bi = bi + 1
+    }
+    if not safe {
+        return -1
+    }
+    if pushes <= 0 {
+        return -1
+    }
+    return pushes
+}
+
+fn slot_push_loop_length(func: CoreFunction, shape: LoopShape, slot: i64) i64 {
+    if slot < 0 or slot >= len(func.slots) {
+        return -1
+    }
+    if not is_i64_array(slot_type(func, slot)) {
+        return -1
+    }
+    let info = slot_write_info(func, slot)
+    if info.count != 1 or info.block != shape.preheader {
+        return -1
+    }
+    let initial = write_array_new_count(func, shape.preheader, info.index, slot)
+    if not initial.known or initial.value < 0 {
+        return -1
+    }
+    let pushes = slot_loop_push_count(func, shape, slot)
+    if pushes <= 0 {
+        return -1
+    }
+    let total = total_array_length(initial.value, shape.trips, pushes)
+    if not total.known {
+        return -1
+    }
+    return total.value
+}
+
+// Constant lengths for i64 arrays built by a counted push loop. For a tracked
+// slot S the proved fact is `len(S) = C0 + trips * k` at the loop exit and at
+// every later use. Preconditions, all checked over verified Core IR:
+//   - Shape: preheader P is the unique non-backedge predecessor of header H
+//     and jumps to H; H branches on one comparison to single body B (true) or
+//     exit E (false); B is a straight-line block ending in Jump(H) with no
+//     calls or foreign operations; H/B/E are reachable; H has exactly the
+//     incoming edges P->H and B->H; B and E have only H as predecessor. This
+//     makes P dominate H and E, and E dominate every path that reaches a
+//     post-loop use. H, B and E are not block 0 because the entry block has an
+//     implicit incoming edge that explicit predecessor counts do not include.
+//     Header instructions may not push into or assign arrays.
+//   - Count: the header comparison resolves to a constant limit and an i64
+//     induction slot through ConstInt/Copy chains, in the form iv < limit,
+//     iv <= limit, iv != limit, iv == limit, const > iv or const >= iv. The
+//     last write to iv in P is a non-negative constant and B has exactly one
+//     write to iv, through copies, from iv + positive_constant. Trip count is
+//     computed from (iv < limit) / (iv <= limit) / (iv != limit) / (iv == limit);
+//     unknown, parameter, len()-derived or non-dividing != bounds are rejected.
+//   - Initialisation: S has exactly one write in the function, in P, from an
+//     i64 ArrayNew (directly or a Copy of an ArrayNew temporary that is read
+//     only by that Copy and produced in the same P). Thus every entry to H
+//     reinitialises S, and no earlier alias of S can exist. C0 is the literal
+//     item count.
+//   - Push count and uses: in B, S appears only as the array operand of
+//     unconditional ArrayPush operations (k per iteration); no other use of S
+//     is allowed in P, H or B. Every use of S outside P/H/B must be in a block
+//     dominated by E and may only be Len, ArrayIndex, CheckIndex, ArraySet of
+//     an element (length unchanged), Print, Eq/Ne or ReturnValue. Copy,
+//     record/enum storage, calls and pushes after the loop are rejected so the
+//     slot cannot be aliased and mutated later. A write to S anywhere else, an
+//     alias pushed in the loop, a helper called in the loop, a read of S inside
+//     the loop, early returns/exits, unknown bounds or pushes outside B all
+//     leave the slot dynamic (-1).
+// Soundness: induction on iterations shows len(S) = C0 + t*k after t completed
+// iterations, and the loop exits with t = trips. P re-runs the initialisation
+// whenever the loop is entered again, and no alias or non-loop push can
+// change S's length, so the single per-slot constant is valid at every use.
+fn compute_push_loop_lengths(func: CoreFunction) PushLengthSummary {
+    let slots: [i64] = []
+    let lengths: [i64] = []
+    var header_index = 0
+    while header_index < len(func.blocks) {
+        let shape = find_counted_push_loop(func, header_index)
+        if shape.found {
+            let pushed = body_pushed_slots(func, shape.body)
+            var pi = 0
+            while pi < len(pushed) {
+                let slot = pushed[pi]
+                if not stack_slot_in_list(slots, slot) {
+                    let length = slot_push_loop_length(func, shape, slot)
+                    if length >= 0 {
+                        push(slots, slot)
+                        push(lengths, length)
+                    }
+                }
+                pi = pi + 1
+            }
+        }
+        header_index = header_index + 1
+    }
+    return PushLengthSummary(slots: slots, lengths: lengths)
+}
+
 fn compute_constant_lengths(program: CoreProgram, summary: StackSummary) LengthSummary {
     let push_flags = compute_array_push_flags(program)
     let slot_base = slot_base_for(program)
@@ -915,6 +1784,34 @@ fn compute_constant_lengths(program: CoreProgram, summary: StackSummary) LengthS
                     lengths[slot_base[fi] + dest] = count
                 }
                 di = di + 1
+            }
+        }
+        fi = fi + 1
+    }
+
+    // A literal-stable function has no pushes in its call graph, so the loop
+    // above covers all of its constant lengths. Functions that do push may
+    // still contain arrays built by a straight-line counted push loop and only
+    // read after that loop exits; such slots receive their post-loop constant
+    // length here. The structural check in compute_push_loop_lengths proves
+    // that every use of the slot is dominated by the loop exit, so the single
+    // per-slot constant is valid at every use in the function.
+    fi = 0
+    while fi < len(program.functions) {
+        let func = program.functions[fi]
+        if not func.external and push_flags[fi] != 0 {
+            let facts = compute_push_loop_lengths(func)
+            var pi = 0
+            while pi < len(facts.slots) {
+                let slot = facts.slots[pi]
+                if slot >= 0 and slot < len(func.slots) {
+                    let slot_index = slot_base[fi] + slot
+                    if slot_index >= 0 and slot_index < len(lengths)
+                        and lengths[slot_index] < 0 {
+                        lengths[slot_index] = facts.lengths[pi]
+                    }
+                }
+                pi = pi + 1
             }
         }
         fi = fi + 1

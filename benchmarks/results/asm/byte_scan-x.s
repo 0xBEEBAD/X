@@ -65,7 +65,7 @@ main:                                   # @main
 	movq	%rsi, %r9
 	callq	x_ord
 	addq	$-48, %rax
-	jo	.LBB0_21
+	jo	.LBB0_20
 # %bb.5:                                # %x_l3.i.i
                                         #   in Loop: Header=BB0_3 Depth=1
 	addq	%rax, %r14
@@ -110,46 +110,41 @@ main:                                   # @main
 	jle	.LBB0_8
 # %bb.11:                               # %bb7.preheader.lr.ph.i
 	movq	56(%rsp), %rax
-	movq	64(%rsp), %rdx
 	xorl	%ecx, %ecx
-	xorl	%r8d, %r8d
+	xorl	%edx, %edx
 	jmp	.LBB0_12
 	.p2align	4
-.LBB0_19:                               # %x_l27.i
+.LBB0_18:                               # %x_l27.i
                                         #   in Loop: Header=BB0_12 Depth=1
-	incq	%r8
-	cmpq	%r14, %r8
-	je	.LBB0_20
+	incq	%rdx
+	cmpq	%r14, %rdx
+	je	.LBB0_19
 .LBB0_12:                               # %bb7.preheader.i
                                         # =>This Loop Header: Depth=1
                                         #     Child Loop BB0_13 Depth 2
-	xorl	%r9d, %r9d
+	xorl	%r8d, %r8d
 	jmp	.LBB0_13
 	.p2align	4
-.LBB0_17:                               # %bb11.i
+.LBB0_16:                               # %bb11.i
                                         #   in Loop: Header=BB0_13 Depth=2
-	subq	%r10, %rcx
-	jo	.LBB0_23
-.LBB0_18:                               # %x_l33.i
+	subq	%r9, %rcx
+	jo	.LBB0_21
+.LBB0_17:                               # %x_l33.i
                                         #   in Loop: Header=BB0_13 Depth=2
-	incq	%r9
-	cmpq	$256, %r9                       # imm = 0x100
-	je	.LBB0_19
-.LBB0_13:                               # %bb8.i
+	incq	%r8
+	cmpq	$256, %r8                       # imm = 0x100
+	je	.LBB0_18
+.LBB0_13:                               # %x_l20.i
                                         #   Parent Loop BB0_12 Depth=1
                                         # =>  This Inner Loop Header: Depth=2
-	cmpq	%r9, %rdx
-	je	.LBB0_22
-# %bb.14:                               # %x_l20.i
+	movq	(%rax,%r8,8), %r9
+	testb	$1, %r9b
+	jne	.LBB0_16
+# %bb.14:                               # %bb10.i
                                         #   in Loop: Header=BB0_13 Depth=2
-	movq	(%rax,%r9,8), %r10
-	testb	$1, %r10b
-	jne	.LBB0_17
-# %bb.15:                               # %bb10.i
-                                        #   in Loop: Header=BB0_13 Depth=2
-	addq	%r10, %rcx
-	jno	.LBB0_18
-# %bb.16:                               # %x_l28.i
+	addq	%r9, %rcx
+	jno	.LBB0_17
+# %bb.15:                               # %x_l28.i
 	movq	%rsi, 32(%rsp)
 	leaq	.L.c0(%rip), %rcx
 	leaq	.L.c1(%rip), %rdx
@@ -158,7 +153,7 @@ main:                                   # @main
 	callq	x_fault
 .LBB0_8:
 	xorl	%ecx, %ecx
-.LBB0_20:                               # %x_fn_main.exit
+.LBB0_19:                               # %x_fn_main.exit
 	callq	x_print_i64
 	xorl	%eax, %eax
 	.seh_startepilogue
@@ -171,14 +166,7 @@ main:                                   # @main
 	popq	%r15
 	.seh_endepilogue
 	retq
-.LBB0_22:                               # %x_l19.i
-	movq	%rsi, 32(%rsp)
-	leaq	.L.c5(%rip), %rcx
-	leaq	.L.c6(%rip), %rdx
-	movl	$24, %r8d
-	movl	$21, %r9d
-	callq	x_fault
-.LBB0_23:                               # %x_l30.i
+.LBB0_21:                               # %x_l30.i
 	movq	%rsi, 32(%rsp)
 	leaq	.L.c0(%rip), %rcx
 	leaq	.L.c1(%rip), %rdx
@@ -192,7 +180,7 @@ main:                                   # @main
 	movl	$5, %r8d
 	movl	$17, %r9d
 	callq	x_fault
-.LBB0_21:                               # %x_l2.i.i
+.LBB0_20:                               # %x_l2.i.i
 	movq	%rsi, 32(%rsp)
 	leaq	.L.c0(%rip), %rcx
 	leaq	.L.c1(%rip), %rdx
@@ -211,11 +199,5 @@ main:                                   # @main
 
 .L.c2:                                  # @.c2
 	.asciz	"benchmarks/perf/byte_scan.x"
-
-.L.c5:                                  # @.c5
-	.asciz	"X-INDEX-BOUNDS"
-
-.L.c6:                                  # @.c6
-	.asciz	"array index is out of range"
 
 	.addrsig

@@ -1,0 +1,608 @@
+{
+  "schema": 1,
+  "harness": "tools/python_perf.py",
+  "started_utc": "2027-01-02T03:40:20.711588+00:00",
+  "elapsed_seconds": 19.735279700020328,
+  "passed": true,
+  "host": {
+    "os": "Windows-11-10.0.26100-SP0",
+    "machine": "AMD64",
+    "cpu": "AMD Ryzen 9 9955HX3D 16-Core Processor",
+    "logical_cpus": 32,
+    "affinity": {
+      "mask": [
+        0
+      ],
+      "requested": [
+        0
+      ],
+      "note": "harness and children pinned to one logical CPU with psutil"
+    }
+  },
+  "versions": {
+    "python_host": "3.14.7",
+    "cpython_oracle": {
+      "path": ".recon/python312/python.exe",
+      "version": "Python 3.12.10",
+      "exe": {
+        "path": ".recon/python312/python.exe",
+        "bytes": 104952,
+        "sha256": "4d6f5f81a4bca11191c4c7c6b43632694d0a4ce74e068619d8fdc161d469859a"
+      }
+    },
+    "x_toolchain": {
+      "native_exe": {
+        "path": ".audit/python-perf-round19/py.exe",
+        "bytes": 292864,
+        "sha256": "135cb8757e2ed63ebe17408ac2f3ddc7d83e4af60049396ff2e55ff8db135d2c"
+      },
+      "sources": [
+        {
+          "path": "python/run.x",
+          "bytes": 53829,
+          "sha256": "ff3b4d3cf541faf27dea1f27103166d4adc8460206ef70fe3336ced8f447de80"
+        },
+        {
+          "path": "python/bigint.x",
+          "bytes": 8250,
+          "sha256": "df4b3296b9d5a132c7a00d8fe38a537a3fa4b0f35032edf07e75e780a21649ea"
+        }
+      ],
+      "clang": {
+        "path": "C:\\Program Files\\LLVM\\bin\\clang.exe",
+        "version": "clang version 22.1.8 (https://github.com/llvm/llvm-project ca7933e47d3a3451d81e72ac174dcb5aa28b59d1)"
+      }
+    }
+  },
+  "build": {
+    "command": [
+      "C:\\Python314\\python.exe",
+      "-X",
+      "utf8",
+      "-B",
+      "tools/build_native.py",
+      "python/run.x",
+      "G:\\dev\\X\\.audit\\python-perf-round19\\py.exe"
+    ],
+    "elapsed_seconds": 8.839891199953854,
+    "returncode": 0,
+    "log": ".audit/python-perf-round19/build.log",
+    "exe": {
+      "path": ".audit/python-perf-round19/py.exe",
+      "bytes": 292864,
+      "sha256": "135cb8757e2ed63ebe17408ac2f3ddc7d83e4af60049396ff2e55ff8db135d2c"
+    }
+  },
+  "settings": {
+    "pairs": 7,
+    "startup_pairs": 15,
+    "warmups": 1,
+    "bootstrap_resamples": 5000,
+    "bootstrap_seed": 20270101,
+    "iterations": 100000,
+    "order": "ABBA alternating: even pairs run X then CPython, odd pairs CPython then X",
+    "timing": "wall time of one fresh process including interpreter startup; peak working set via GetProcessMemoryInfo"
+  },
+  "workloads": {
+    "startup": {
+      "x": {
+        "samples": [
+          0.004185,
+          0.004866,
+          0.004179,
+          0.00408,
+          0.004213,
+          0.004002,
+          0.003852,
+          0.003988,
+          0.003793,
+          0.004024,
+          0.004089,
+          0.004176,
+          0.003891,
+          0.004031,
+          0.003757
+        ],
+        "median_seconds": 0.004030500014778227,
+        "min_seconds": 0.0037572000292129815,
+        "max_seconds": 0.004865799972321838,
+        "peak_working_set_bytes": 4202496
+      },
+      "c": {
+        "samples": [
+          0.015069,
+          0.014953,
+          0.014924,
+          0.014639,
+          0.014244,
+          0.014302,
+          0.014135,
+          0.014449,
+          0.014168,
+          0.014304,
+          0.014021,
+          0.014214,
+          0.014353,
+          0.014022,
+          0.014879
+        ],
+        "median_seconds": 0.014303799951449037,
+        "min_seconds": 0.014021300012245774,
+        "max_seconds": 0.015068800013978034,
+        "peak_working_set_bytes": 10235904
+      },
+      "x_over_c": {
+        "median_ratio": 0.2817782707014103,
+        "ci95": {
+          "low": 0.2711191306151706,
+          "high": 0.2921950809834361,
+          "resamples": 5000
+        }
+      },
+      "rounds": [
+        {
+          "pair": 1,
+          "order": [
+            "x",
+            "c"
+          ],
+          "x_seconds": 0.004184700024779886,
+          "x_peak_working_set_bytes": 4198400,
+          "c_seconds": 0.015068800013978034,
+          "c_peak_working_set_bytes": 10235904
+        },
+        {
+          "pair": 2,
+          "order": [
+            "c",
+            "x"
+          ],
+          "c_seconds": 0.014953400008380413,
+          "c_peak_working_set_bytes": 10235904,
+          "x_seconds": 0.004865799972321838,
+          "x_peak_working_set_bytes": 4202496
+        },
+        {
+          "pair": 3,
+          "order": [
+            "x",
+            "c"
+          ],
+          "x_seconds": 0.0041794999851845205,
+          "x_peak_working_set_bytes": 4202496,
+          "c_seconds": 0.014924000017344952,
+          "c_peak_working_set_bytes": 10235904
+        },
+        {
+          "pair": 4,
+          "order": [
+            "c",
+            "x"
+          ],
+          "c_seconds": 0.014638599997851998,
+          "c_peak_working_set_bytes": 10235904,
+          "x_seconds": 0.004079699981957674,
+          "x_peak_working_set_bytes": 4194304
+        },
+        {
+          "pair": 5,
+          "order": [
+            "x",
+            "c"
+          ],
+          "x_seconds": 0.004213300009723753,
+          "x_peak_working_set_bytes": 4198400,
+          "c_seconds": 0.014243700017686933,
+          "c_peak_working_set_bytes": 10231808
+        },
+        {
+          "pair": 6,
+          "order": [
+            "c",
+            "x"
+          ],
+          "c_seconds": 0.01430199999595061,
+          "c_peak_working_set_bytes": 10235904,
+          "x_seconds": 0.004002200032118708,
+          "x_peak_working_set_bytes": 4202496
+        },
+        {
+          "pair": 7,
+          "order": [
+            "x",
+            "c"
+          ],
+          "x_seconds": 0.003851699992083013,
+          "x_peak_working_set_bytes": 4202496,
+          "c_seconds": 0.014135100005660206,
+          "c_peak_working_set_bytes": 10231808
+        },
+        {
+          "pair": 8,
+          "order": [
+            "c",
+            "x"
+          ],
+          "c_seconds": 0.01444850000552833,
+          "c_peak_working_set_bytes": 10231808,
+          "x_seconds": 0.003987500036600977,
+          "x_peak_working_set_bytes": 4202496
+        },
+        {
+          "pair": 9,
+          "order": [
+            "x",
+            "c"
+          ],
+          "x_seconds": 0.003793400013819337,
+          "x_peak_working_set_bytes": 4198400,
+          "c_seconds": 0.014167700021062046,
+          "c_peak_working_set_bytes": 10227712
+        },
+        {
+          "pair": 10,
+          "order": [
+            "c",
+            "x"
+          ],
+          "c_seconds": 0.014303799951449037,
+          "c_peak_working_set_bytes": 10235904,
+          "x_seconds": 0.004023600020445883,
+          "x_peak_working_set_bytes": 4202496
+        },
+        {
+          "pair": 11,
+          "order": [
+            "x",
+            "c"
+          ],
+          "x_seconds": 0.004088600049726665,
+          "x_peak_working_set_bytes": 4202496,
+          "c_seconds": 0.014021300012245774,
+          "c_peak_working_set_bytes": 10235904
+        },
+        {
+          "pair": 12,
+          "order": [
+            "c",
+            "x"
+          ],
+          "c_seconds": 0.014213699963875115,
+          "c_peak_working_set_bytes": 10231808,
+          "x_seconds": 0.004175700014457107,
+          "x_peak_working_set_bytes": 4198400
+        },
+        {
+          "pair": 13,
+          "order": [
+            "x",
+            "c"
+          ],
+          "x_seconds": 0.0038914000033400953,
+          "x_peak_working_set_bytes": 4202496,
+          "c_seconds": 0.014353100035805255,
+          "c_peak_working_set_bytes": 10235904
+        },
+        {
+          "pair": 14,
+          "order": [
+            "c",
+            "x"
+          ],
+          "c_seconds": 0.014022400020621717,
+          "c_peak_working_set_bytes": 10231808,
+          "x_seconds": 0.004030500014778227,
+          "x_peak_working_set_bytes": 4198400
+        },
+        {
+          "pair": 15,
+          "order": [
+            "x",
+            "c"
+          ],
+          "x_seconds": 0.0037572000292129815,
+          "x_peak_working_set_bytes": 4198400,
+          "c_seconds": 0.014879499969538301,
+          "c_peak_working_set_bytes": 10235904
+        }
+      ],
+      "oracle_check": {
+        "returncode": 0,
+        "stdout": "",
+        "stderr": ""
+      },
+      "description": "start an interpreter, parse and execute a minimal script",
+      "script": {
+        "path": "benchmarks/python/startup.py",
+        "bytes": 67,
+        "sha256": "be07163e55e2f3fea19f300985abd7ab454e7f738561e5f72f5b070682965c6c"
+      },
+      "expected_stdout": "",
+      "pairs": 15
+    },
+    "loop": {
+      "x": {
+        "samples": [
+          0.566674,
+          0.574708,
+          0.583083,
+          0.580606,
+          0.568776,
+          0.58008,
+          0.580482
+        ],
+        "median_seconds": 0.5800801000441425,
+        "min_seconds": 0.5666735999984667,
+        "max_seconds": 0.583082800032571,
+        "peak_working_set_bytes": 700436480
+      },
+      "c": {
+        "samples": [
+          0.021647,
+          0.023184,
+          0.023209,
+          0.022259,
+          0.024068,
+          0.020981,
+          0.02493
+        ],
+        "median_seconds": 0.02318399999057874,
+        "min_seconds": 0.02098100003786385,
+        "max_seconds": 0.024930200015660375,
+        "peak_working_set_bytes": 10321920
+      },
+      "x_over_c": {
+        "median_ratio": 25.020708259138587,
+        "ci95": {
+          "low": 23.878626691771167,
+          "high": 26.81606983082208,
+          "resamples": 5000
+        }
+      },
+      "rounds": [
+        {
+          "pair": 1,
+          "order": [
+            "x",
+            "c"
+          ],
+          "x_seconds": 0.5666735999984667,
+          "x_peak_working_set_bytes": 700432384,
+          "c_seconds": 0.021646799985319376,
+          "c_peak_working_set_bytes": 10321920
+        },
+        {
+          "pair": 2,
+          "order": [
+            "c",
+            "x"
+          ],
+          "c_seconds": 0.02318399999057874,
+          "c_peak_working_set_bytes": 10317824,
+          "x_seconds": 0.5747084000031464,
+          "x_peak_working_set_bytes": 700436480
+        },
+        {
+          "pair": 3,
+          "order": [
+            "x",
+            "c"
+          ],
+          "x_seconds": 0.583082800032571,
+          "x_peak_working_set_bytes": 700436480,
+          "c_seconds": 0.02320930000860244,
+          "c_peak_working_set_bytes": 10321920
+        },
+        {
+          "pair": 4,
+          "order": [
+            "c",
+            "x"
+          ],
+          "c_seconds": 0.02225939999334514,
+          "c_peak_working_set_bytes": 10317824,
+          "x_seconds": 0.580606399977114,
+          "x_peak_working_set_bytes": 700436480
+        },
+        {
+          "pair": 5,
+          "order": [
+            "x",
+            "c"
+          ],
+          "x_seconds": 0.5687763000023551,
+          "x_peak_working_set_bytes": 700436480,
+          "c_seconds": 0.024067900027148426,
+          "c_peak_working_set_bytes": 10317824
+        },
+        {
+          "pair": 6,
+          "order": [
+            "c",
+            "x"
+          ],
+          "c_seconds": 0.02098100003786385,
+          "c_peak_working_set_bytes": 10321920,
+          "x_seconds": 0.5800801000441425,
+          "x_peak_working_set_bytes": 700436480
+        },
+        {
+          "pair": 7,
+          "order": [
+            "x",
+            "c"
+          ],
+          "x_seconds": 0.5804821000201628,
+          "x_peak_working_set_bytes": 700432384,
+          "c_seconds": 0.024930200015660375,
+          "c_peak_working_set_bytes": 10317824
+        }
+      ],
+      "oracle_check": {
+        "returncode": 0,
+        "stdout": "15000149995\n",
+        "stderr": ""
+      },
+      "description": "for/range loop with arithmetic inside one user function",
+      "script": {
+        "path": "benchmarks/python/loop.py",
+        "bytes": 207,
+        "sha256": "dc7942d6338a99aba51c8329315031784e391c86144ed16568819a14e5796c08"
+      },
+      "expected_stdout": "15000149995\n",
+      "pairs": 7,
+      "net_of_startup": {
+        "x_seconds": 0.5760496000293642,
+        "c_seconds": 0.008880200039129704,
+        "x_over_c": 64.8689891546429
+      }
+    },
+    "calls": {
+      "x": {
+        "samples": [
+          0.661649,
+          0.687974,
+          0.66675,
+          0.655976,
+          0.682766,
+          0.683874,
+          0.662149
+        ],
+        "median_seconds": 0.6667498999740928,
+        "min_seconds": 0.6559759000083432,
+        "max_seconds": 0.6879743000026792,
+        "peak_working_set_bytes": 766521344
+      },
+      "c": {
+        "samples": [
+          0.023201,
+          0.022144,
+          0.025128,
+          0.023509,
+          0.024551,
+          0.021541,
+          0.023776
+        ],
+        "median_seconds": 0.02350870001828298,
+        "min_seconds": 0.02154099999461323,
+        "max_seconds": 0.025127700006123632,
+        "peak_working_set_bytes": 10321920
+      },
+      "x_over_c": {
+        "median_ratio": 28.361836233205324,
+        "ci95": {
+          "low": 26.970119544275022,
+          "high": 30.832993071038285,
+          "resamples": 5000
+        }
+      },
+      "rounds": [
+        {
+          "pair": 1,
+          "order": [
+            "x",
+            "c"
+          ],
+          "x_seconds": 0.6616493000183254,
+          "x_peak_working_set_bytes": 766521344,
+          "c_seconds": 0.023201400006655604,
+          "c_peak_working_set_bytes": 10321920
+        },
+        {
+          "pair": 2,
+          "order": [
+            "c",
+            "x"
+          ],
+          "c_seconds": 0.02214400004595518,
+          "c_peak_working_set_bytes": 10321920,
+          "x_seconds": 0.6879743000026792,
+          "x_peak_working_set_bytes": 766521344
+        },
+        {
+          "pair": 3,
+          "order": [
+            "x",
+            "c"
+          ],
+          "x_seconds": 0.6667498999740928,
+          "x_peak_working_set_bytes": 766521344,
+          "c_seconds": 0.025127700006123632,
+          "c_peak_working_set_bytes": 10321920
+        },
+        {
+          "pair": 4,
+          "order": [
+            "c",
+            "x"
+          ],
+          "c_seconds": 0.02350870001828298,
+          "c_peak_working_set_bytes": 10321920,
+          "x_seconds": 0.6559759000083432,
+          "x_peak_working_set_bytes": 766521344
+        },
+        {
+          "pair": 5,
+          "order": [
+            "x",
+            "c"
+          ],
+          "x_seconds": 0.6827657999820076,
+          "x_peak_working_set_bytes": 766517248,
+          "c_seconds": 0.024551200040150434,
+          "c_peak_working_set_bytes": 10321920
+        },
+        {
+          "pair": 6,
+          "order": [
+            "c",
+            "x"
+          ],
+          "c_seconds": 0.02154099999461323,
+          "c_peak_working_set_bytes": 10321920,
+          "x_seconds": 0.6838743000407703,
+          "x_peak_working_set_bytes": 766517248
+        },
+        {
+          "pair": 7,
+          "order": [
+            "x",
+            "c"
+          ],
+          "x_seconds": 0.6621488000382669,
+          "x_peak_working_set_bytes": 766521344,
+          "c_seconds": 0.023775599955115467,
+          "c_peak_working_set_bytes": 10321920
+        }
+      ],
+      "oracle_check": {
+        "returncode": 0,
+        "stdout": "15000149995\n",
+        "stderr": ""
+      },
+      "description": "same arithmetic with one user-defined function call per iteration",
+      "script": {
+        "path": "benchmarks/python/calls.py",
+        "bytes": 235,
+        "sha256": "d2abca5aeb5fb7a1a80911cdd4c7209d76c41e0172bd5f4509e7040905d80766"
+      },
+      "expected_stdout": "15000149995\n",
+      "pairs": 7,
+      "net_of_startup": {
+        "x_seconds": 0.6627193999593146,
+        "c_seconds": 0.009204900066833943,
+        "x_over_c": 71.99637097062578
+      }
+    }
+  },
+  "derived": {
+    "calls_over_loop_seconds": {
+      "x_seconds": 0.08666979992995039,
+      "c_seconds": 0.0003247000277042389,
+      "x_seconds_per_call": 8.666979992995039e-07,
+      "c_seconds_per_call": 3.247000277042389e-09,
+      "note": "difference of medians between calls.py and loop.py; both execute the same arithmetic for 100,000 iterations, so this approximates one user-defined call per iteration"
+    },
+    "interpreted_python_overhead": "loop and calls deliberately interpret a Python subset on the X runtime; this does not measure native wheels, NumPy, PyTorch or compiled Python specialization"
+  }
+}

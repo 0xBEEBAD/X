@@ -1176,6 +1176,424 @@ fn main() i64 {
             self.assertEqual(native["stdout"], "", opt)
             self.assertEqual(native["stderr"], negative_diagnostic, opt)
 
+    def test_counted_push_loop_lengths_preserve_semantics(self) -> None:
+        source = r'''fn append_one(xs: [i64], v: i64) void {
+    push(xs, v)
+}
+
+fn single_256() i64 {
+    var data: [i64] = []
+    var i = 0
+    while i < 256 {
+        push(data, (i * 37 + 11) % 251)
+        i = i + 1
+    }
+    print(len(data))
+    print(data[0])
+    print(data[255])
+    data[100] = 12345
+    print(data[100])
+    return len(data)
+}
+
+fn dual_1024() i64 {
+    var a: [i64] = []
+    var b: [i64] = []
+    var i = 0
+    while i < 1024 {
+        push(a, (i * 13 + 7) % 17)
+        push(b, (i * 29 + 3) % 19)
+        i = i + 1
+    }
+    var total = 0
+    var j = 0
+    while j < len(a) {
+        total = total + a[j] * b[j]
+        j = j + 1
+    }
+    print(len(a))
+    print(len(b))
+    print(total)
+    return total
+}
+
+fn two_pushes() i64 {
+    var xs: [i64] = []
+    var i = 0
+    while i < 7 {
+        push(xs, i)
+        push(xs, 100 + i)
+        i = i + 1
+    }
+    print(len(xs))
+    print(xs[0])
+    print(xs[13])
+    return len(xs)
+}
+
+fn literal_plus_pushes() i64 {
+    var xs: [i64] = [10, 20, 30]
+    var i = 0
+    while i < 5 {
+        push(xs, i)
+        i = i + 1
+    }
+    print(len(xs))
+    print(xs[0])
+    print(xs[2])
+    print(xs[7])
+    xs[3] = 77
+    print(xs[3])
+    return len(xs)
+}
+
+fn offset_step_lt() i64 {
+    var xs: [i64] = []
+    var i = 3
+    while i < 20 {
+        push(xs, i)
+        i = i + 2
+    }
+    print(len(xs))
+    print(xs[0])
+    print(xs[8])
+    return len(xs)
+}
+
+fn offset_step_le() i64 {
+    var xs: [i64] = []
+    var i = 2
+    while i <= 20 {
+        push(xs, i)
+        i = i + 3
+    }
+    print(len(xs))
+    print(xs[6])
+    return len(xs)
+}
+
+fn offset_step_ne() i64 {
+    var xs: [i64] = []
+    var i = 0
+    while i != 10 {
+        push(xs, i)
+        i = i + 2
+    }
+    print(len(xs))
+    print(xs[4])
+    return len(xs)
+}
+
+fn reversed_bound() i64 {
+    var xs: [i64] = []
+    var i = 1
+    while 9 > i {
+        push(xs, i)
+        i = i + 4
+    }
+    print(len(xs))
+    print(xs[1])
+    return len(xs)
+}
+
+fn build_from_param(n: i64) i64 {
+    var xs: [i64] = []
+    var i = 0
+    while i < n {
+        push(xs, i)
+        i = i + 1
+    }
+    print(len(xs))
+    print(xs[0])
+    return len(xs)
+}
+
+fn read_inside_loop() i64 {
+    var xs: [i64] = []
+    var i = 0
+    while i < 5 {
+        push(xs, i * 2)
+        print(len(xs))
+        i = i + 1
+    }
+    print(len(xs))
+    print(xs[4])
+    return 0
+}
+
+fn helper_push_loop() i64 {
+    var xs: [i64] = []
+    var i = 0
+    while i < 5 {
+        append_one(xs, i)
+        i = i + 1
+    }
+    print(len(xs))
+    print(xs[4])
+    return len(xs)
+}
+
+fn early_return_loop() i64 {
+    var xs: [i64] = []
+    var i = 0
+    while i < 10 {
+        push(xs, i)
+        if i == 3 {
+            return len(xs)
+        }
+        i = i + 1
+    }
+    return len(xs)
+}
+
+fn alias_push_loop() i64 {
+    var xs: [i64] = []
+    let ys = xs
+    var i = 0
+    while i < 6 {
+        push(ys, i)
+        i = i + 1
+    }
+    push(xs, 99)
+    print(len(xs))
+    print(len(ys))
+    print(xs[2])
+    print(ys[6])
+    return 0
+}
+
+fn unknown_bounds(xs: [i64]) i64 {
+    var ys: [i64] = []
+    var i = 0
+    while i < len(xs) {
+        push(ys, xs[i])
+        i = i + 1
+    }
+    print(len(ys))
+    return len(ys)
+}
+
+fn conditional_push_loop() i64 {
+    var xs: [i64] = []
+    var i = 0
+    while i < 6 {
+        if i % 2 == 0 {
+            push(xs, i)
+        }
+        i = i + 1
+    }
+    print(len(xs))
+    print(xs[2])
+    return len(xs)
+}
+
+fn eq_bound() i64 {
+    var xs: [i64] = []
+    var i = 5
+    while i == 5 {
+        push(xs, i * 10)
+        i = i + 1
+    }
+    print(len(xs))
+    print(xs[0])
+    return len(xs)
+}
+
+fn reversed_ge_bound() i64 {
+    var xs: [i64] = []
+    var i = 1
+    while 9 >= i {
+        push(xs, i)
+        i = i + 4
+    }
+    print(len(xs))
+    print(xs[2])
+    return len(xs)
+}
+
+fn zero_trip_le() i64 {
+    var xs: [i64] = []
+    var i = 5
+    while i <= 4 {
+        push(xs, i)
+        i = i + 1
+    }
+    print(len(xs))
+    return len(xs)
+}
+
+fn post_loop_branch_use() i64 {
+    var xs: [i64] = []
+    var i = 0
+    while i < 5 {
+        push(xs, i + 100)
+        i = i + 1
+    }
+    var out = 0
+    if len(xs) == 5 {
+        print(len(xs))
+        print(xs[4])
+        out = len(xs)
+    } else {
+        print(-1)
+        out = -1
+    }
+    return out
+}
+
+fn main() i64 {
+    print(single_256())
+    print(dual_1024())
+    print(two_pushes())
+    print(literal_plus_pushes())
+    print(offset_step_lt())
+    print(offset_step_le())
+    print(offset_step_ne())
+    print(reversed_bound())
+    print(build_from_param(4))
+    print(build_from_param(7))
+    print(read_inside_loop())
+    print(helper_push_loop())
+    print(early_return_loop())
+    print(alias_push_loop())
+    print(unknown_bounds([5, 6, 7, 8]))
+    print(conditional_push_loop())
+    print(eq_bound())
+    print(reversed_ge_bound())
+    print(zero_trip_le())
+    print(post_loop_branch_use())
+    return 0
+}
+'''
+        expected = (
+            "256\n"
+            "11\n"
+            "159\n"
+            "12345\n"
+            "256\n"
+            "1024\n"
+            "1024\n"
+            "73813\n"
+            "73813\n"
+            "14\n"
+            "0\n"
+            "106\n"
+            "14\n"
+            "8\n"
+            "10\n"
+            "30\n"
+            "4\n"
+            "77\n"
+            "8\n"
+            "9\n"
+            "3\n"
+            "19\n"
+            "9\n"
+            "7\n"
+            "20\n"
+            "7\n"
+            "5\n"
+            "8\n"
+            "5\n"
+            "2\n"
+            "5\n"
+            "2\n"
+            "4\n"
+            "0\n"
+            "4\n"
+            "7\n"
+            "0\n"
+            "7\n"
+            "1\n"
+            "2\n"
+            "3\n"
+            "4\n"
+            "5\n"
+            "5\n"
+            "8\n"
+            "0\n"
+            "5\n"
+            "4\n"
+            "5\n"
+            "4\n"
+            "7\n"
+            "7\n"
+            "2\n"
+            "99\n"
+            "0\n"
+            "4\n"
+            "4\n"
+            "3\n"
+            "4\n"
+            "3\n"
+            "1\n"
+            "50\n"
+            "1\n"
+            "3\n"
+            "9\n"
+            "3\n"
+            "0\n"
+            "0\n"
+            "5\n"
+            "104\n"
+            "5\n"
+        )
+        result = self.run_case({"main.x": source})
+        self.assertEqual(result["reference"]["kind"], "ok")
+        self.assertEqual(result["reference"]["output"], expected)
+        for opt in ("0", "2"):
+            native = result["native"][opt]
+            self.assertEqual((native["returncode"], native["stdout"], native["stderr"]),
+                             (0, expected, ""), opt)
+
+        fault_cases = [
+            ("positive", r'''fn main() i64 {
+    var xs: [i64] = []
+    var i = 0
+    while i < 4 {
+        push(xs, i)
+        i = i + 1
+    }
+    print(len(xs))
+    return xs[4]
+}
+''', "4\n"),
+            ("zero length", r'''fn main() i64 {
+    var xs: [i64] = []
+    var i = 5
+    while i < 5 {
+        push(xs, i)
+        i = i + 1
+    }
+    print(len(xs))
+    return xs[0]
+}
+''', "0\n"),
+            ("negative", r'''fn main() i64 {
+    var xs: [i64] = []
+    var i = 0
+    while i < 3 {
+        push(xs, i)
+        i = i + 1
+    }
+    print(len(xs))
+    return xs[-1]
+}
+''', "3\n"),
+        ]
+        for name, fault_source, expected_prefix in fault_cases:
+            with self.subTest(fault=name):
+                fault = self.run_case({"main.x": fault_source})
+                self.assertEqual(fault["reference"]["kind"], "fault")
+                self.assertEqual(fault["reference"]["fault"][3], "X-INDEX-BOUNDS")
+                self.assertEqual(fault["reference"]["output"], expected_prefix)
+                expected_diagnostic = format_diagnostic(fault["reference"]["fault"])
+                for opt in ("0", "2"):
+                    native = fault["native"][opt]
+                    self.assertEqual(native["returncode"], 1, opt)
+                    self.assertEqual(native["stdout"], expected_prefix, opt)
+                    self.assertEqual(native["stderr"], expected_diagnostic, opt)
+
     def test_strings_files_and_arguments(self) -> None:
         result = self.run_case({"main.x": STRINGS_IO_ARGS}, args=("alpha", "beta"))
         self.assertEqual(result["reference"]["kind"], "ok")

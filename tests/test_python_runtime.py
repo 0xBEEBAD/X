@@ -145,6 +145,171 @@ print("tab:\\tend", "bs:\\\\")
         "colon\n"
         "tab:\tend bs:\\\n",
     ),
+    "functions.py": (
+        '''# User-defined functions, local scopes, recursion and return.
+def add(a, b):
+    return a + b
+
+def fact(n):
+    if n <= 1:
+        return 1
+    return n * fact(n - 1)
+
+def fib(n):
+    if n < 2:
+        return n
+    return fib(n - 1) + fib(n - 2)
+
+def classify(n):
+    if n < 0:
+        return "negative"
+    elif n == 0:
+        return "zero"
+    return "positive"
+
+def maybe(flag):
+    if flag:
+        return 42
+
+def early(n):
+    i = 0
+    while i < n:
+        if i == 3:
+            return i * 10
+        i = i + 1
+    return -1
+
+def bare_return(n):
+    if n == 1:
+        return
+    return n + 2
+
+def outer_global(x):
+    return x + base
+
+base = 7
+print(add(2, 3))
+print(fact(10))
+print(fib(10))
+print(classify(-5), classify(0), classify(9))
+print(maybe(True), maybe(False))
+print(early(10), early(2))
+print(bare_return(1), bare_return(2))
+print(outer_global(5))
+''',
+        "5\n"
+        "3628800\n"
+        "55\n"
+        "negative zero positive\n"
+        "42 None\n"
+        "30 -1\n"
+        "None 4\n"
+        "12\n",
+    ),
+    "function_calls.py": (
+        '''# Argument evaluation order, local parameters and global reads.
+def mark(x):
+    print("mark", x)
+    return x
+
+def show(a, b, c):
+    print("show", a, b, c)
+    return a * 100 + b * 10 + c
+
+def bump(n):
+    n = n + 1
+    return n
+
+def mutate_global(n):
+    return n + x
+
+def bound():
+    print("bound")
+    return 3
+
+x = 5
+print(show(mark(1), mark(2), mark(3)))
+print(bump(x), x)
+print(mutate_global(10))
+for i in range(bound()):
+    print("iter", i)
+''',
+        "mark 1\n"
+        "mark 2\n"
+        "mark 3\n"
+        "show 1 2 3\n"
+        "123\n"
+        "6 5\n"
+        "15\n"
+        "bound\n"
+        "iter 0\n"
+        "iter 1\n"
+        "iter 2\n",
+    ),
+    "for_range.py": (
+        '''# for loops over range with one, two and three arguments.
+total = 0
+for i in range(5):
+    total = total + i
+print(total)
+sum2 = 0
+for i in range(2, 6):
+    sum2 = sum2 + i
+print(sum2)
+sum3 = 0
+for i in range(10, 0, -2):
+    sum3 = sum3 + i
+print(sum3)
+sum4 = 0
+for i in range(0, 7, 3):
+    print("step", i)
+    sum4 = sum4 + i
+print(sum4)
+count = 0
+for i in range(3):
+    for j in range(4):
+        count = count + 1
+print(count)
+empty = 0
+for i in range(5, 5):
+    empty = empty + 1
+print(empty)
+for k in range(3):
+    pass
+print(k)
+def sum_to(n):
+    s = 0
+    for i in range(1, n + 1):
+        s = s + i
+    return s
+def first_even(n):
+    for i in range(n):
+        if i % 2 == 0 and i > 0:
+            return i
+    return -1
+print(sum_to(10))
+print(first_even(7), first_even(1))
+i = 99
+def loop_local():
+    for i in range(2):
+        pass
+    return i
+print(loop_local(), i)
+''',
+        "10\n"
+        "14\n"
+        "30\n"
+        "step 0\n"
+        "step 3\n"
+        "step 6\n"
+        "9\n"
+        "12\n"
+        "0\n"
+        "2\n"
+        "55\n"
+        "2 -1\n"
+        "1 99\n",
+    ),
 }
 
 
@@ -236,6 +401,13 @@ class XPythonRuntimeTests(unittest.TestCase):
 
     def test_extended_runtime_forms_match_profile_expectations(self) -> None:
         self.assert_script("extras.py")
+
+    def test_functions_returns_and_recursion_match_profile_expectations(self) -> None:
+        self.assert_script("functions.py")
+        self.assert_script("function_calls.py")
+
+    def test_for_range_loops_match_profile_expectations(self) -> None:
+        self.assert_script("for_range.py")
 
     def test_profile_expectations_match_cpython_312_oracle_when_available(self) -> None:
         configured = os.environ.get("X_PYTHON312")
